@@ -7,23 +7,52 @@
   schema and benchmarks.
 - **`rivercli`** finds and manages the jobs themselves. It never migrates.
 
-It is a Go library first. The standalone binary is a thin wrapper over the same
-public packages a host application can import.
+Use it as a command, or import it as a Go library and get the same commands and
+terminal UI in a binary of your own. It works with River v0.42.0 and later on
+Postgres, and building it needs Go 1.25.
 
-> Early development. The commands and the job list in the terminal UI work; its
-> dashboard and settings don't exist yet. See [docs/plan.md](docs/plan.md) for what
-> comes next.
+> Not published yet, so `go install` and `go get` can't fetch it. Until then, build
+> it from a checkout. [docs/plan.md](docs/plan.md) has the decisions behind it and
+> what's left.
 
-## Run it
+## Install
+
+From a checkout, with Go alone:
 
 ```bash
-export DATABASE_URL=...      # or the libpq PG* variables
-export RIVER_SCHEMA=queue    # only if River isn't on the search path
+GOWORK=off go build -o ./bin/rivercli ./cmd/rivercli
+```
 
+Once it's published:
+
+```bash
+go install github.com/twopow/rivercli/cmd/rivercli@latest
+# or pinned in a project's go.mod, then run with `go tool rivercli`
+go get -tool github.com/twopow/rivercli/cmd/rivercli@latest
+```
+
+## Connect
+
+The connection comes from the environment. There's no flag for it, since arguments
+show in the process list.
+
+| Variable | |
+| --- | --- |
+| `DATABASE_URL` | Postgres connection string |
+| `PGHOST`, `PGDATABASE`, `PGSERVICE` and the other `PG*` | Used when `DATABASE_URL` isn't set |
+| `RIVER_SCHEMA`, or `--schema` | Schema of River's tables, if it isn't on the search path |
+| `NO_COLOR` | Turns color off |
+
+River's tables have to exist already. `river migrate-up` creates them.
+
+## Use it
+
+```bash
 rivercli jobs list --failed --error '401 Unauthorized'
 rivercli jobs retry --failed --error '401 Unauthorized'         # dry run
 rivercli jobs retry --failed --error '401 Unauthorized' --yes
-rivercli ui --failed --error '401 Unauthorized'                 # look first
+rivercli ui                                                     # look around
+rivercli ui --failed --error '401 Unauthorized'                 # straight to the matches
 ```
 
 | Command | |
@@ -33,7 +62,7 @@ rivercli ui --failed --error '401 Unauthorized'                 # look first
 | `jobs retry`, `jobs cancel` | By ID, by filter, or `-` for IDs on stdin |
 | `queues list`, `queues pause`, `queues resume` | Pause and resume take a name or `--all` |
 | `counts` | Jobs by state, queue and kind, common recent errors, oldest waiting job |
-| `ui` | Do the same to jobs in a terminal UI |
+| `ui` | The same in a terminal UI |
 
 The filters are `--state`, `--failed` (retryable and discarded), `--kind`, `--queue`
 and `--error`, which searches the latest error. An empty value is an error, so an
@@ -58,22 +87,49 @@ Empty stdin changes nothing and succeeds, so use `set -o pipefail` to notice whe
 
 ### Terminal UI
 
-`rivercli ui` takes the same filters, and `--refresh` to change how often it updates.
+`rivercli ui` opens a dashboard with the same numbers as `counts`: jobs by state, queue
+and kind, the most common errors in the last 24 hours, and the job that has been due
+the longest. Press enter on any of them to open its jobs. With a filter, the UI starts at
+the matching jobs instead.
+
 To requeue everything that failed with an expired token: `/`, type `401 Unauthorized`,
-enter, `A`, `r`, `y`.
+enter, `A`, `r`, `y`. If the error is on the dashboard, press enter on it instead of
+searching.
 
 | Key | |
 | --- | --- |
+| `tab` | Switch between the dashboard and the jobs |
 | `/`, `f`, `x` | Search errors, filter by state, kind or queue, clear the filters |
 | `space`, `a`, `A`, `u` | Select a job, the page, everything that matches, nothing |
 | `r`, `c` | Requeue or cancel the selection, or the current job |
-| `enter`, `esc` | Open a job, go back |
+| `p` | Pause or resume the queue under the cursor, on the dashboard |
+| `enter`, `esc` | Open what the cursor is on, go back |
+| `s` | Settings |
 | `e` | Show the search as a command, to copy into a script |
 | `?`, `q` | Every key, quit |
 
 `/` ticks the failed states for you, since completed jobs keep their old errors.
 Before anything changes, you see how many jobs are in each state and what will happen to
 them. The selection follows job IDs, so it stays put as new jobs arrive.
+
+The number beside an error on the dashboard covers jobs still failed whose last attempt
+was in the past 24 hours. Opening it finds every failed job with that text, however
+old, so there can be more.
+
+#### Settings
+
+Press `s` to change these. They apply at once and are remembered.
+
+- **Theme**: `terminal` uses the terminal's own colors, `dark` and `light` suit those
+  backgrounds, and `mono` has no color.
+- **Refresh**: how long to wait between updates. The dashboard waits at least 10 seconds,
+  and longer when counting is slow, since it reads the whole jobs table. `--refresh`
+  wins over the saved rate and isn't saved itself.
+
+They're kept in `rivercli/settings.json`, under `~/.config` on Linux (or
+`$XDG_CONFIG_HOME`), `~/Library/Application Support` on macOS and `%AppData%` on
+Windows. If the file can't be read or written, the UI says so and carries on. Delete it
+to go back to the defaults.
 
 ### Output
 
@@ -101,10 +157,22 @@ line, with full values.
 | 2 | Bad usage |
 | 3 | Some jobs failed or weren't found; the rest are done |
 
-## Embed the commands
+## Embed it
 
-Add `commands.Commands` to your own [kong](https://github.com/alecthomas/kong)
-struct, and pass it your pool and River client:
+| Package | |
+| --- | --- |
+| `ops` | The operations: list, match, retry, cancel, pause, counts |
+| `commands` | The commands, for [kong](https://github.com/alecthomas/kong) |
+| `ui` | The terminal UI |
+| `ui/uicmd` | The `ui` command |
+
+`commands` and `ui` each sit on `ops` alone, so a host can take all of it or one part. One
+that leaves out `ui` and `ui/uicmd` doesn't compile the UI.
+
+### The commands and the UI
+
+Add `commands.Commands` to your own kong struct, and pass it your pool and River client.
+Parse before connecting, so `--help` needs no database.
 
 ```go
 type cli struct {
@@ -114,6 +182,11 @@ type cli struct {
 	UI uicmd.UI `cmd:"" help:"Manage jobs in a terminal UI."` // optional
 }
 
+var app cli
+parsed := kong.Parse(&app)
+// load your config, then open your pool and River client
+
+app.UI.Settings = ui.FileSettings(settingsPath) // optional
 err := commands.Run(ctx, parsed, &commands.Env{
 	Ops:     ops.New(pool, client),
 	Stdin:   os.Stdin,
@@ -124,15 +197,31 @@ err := commands.Run(ctx, parsed, &commands.Env{
 os.Exit(commands.ExitCode(err))
 ```
 
-The library never reads env vars, exits, or writes anywhere else.
-[examples/embed](examples/embed) is a complete host application in a module of its
-own, with its own config file and schema.
+rivercli's own code never reads env vars, exits, or writes anywhere but `Env` and the
+settings path you give it. So a host decides:
 
-`ui/uicmd` is a package of its own, so a host that leaves it out doesn't compile the
-UI. With it, don't let the River client log to the terminal while the UI is open. To
-start the UI without kong, call `ui.Run`.
+- **Settings.** Without `UI.Settings`, the theme and refresh rate last until the UI
+  closes. `ui.FileSettings` keeps them in a file of their own, and any
+  `ui.SettingsStore` can keep them elsewhere.
+- **Color.** Set `Env.NoColor` yourself if you want to honor `NO_COLOR`.
+- **Logs.** River logs to stdout by default. Give the client a logger that writes
+  elsewhere, and nowhere at all while the UI is open.
 
-## Use the operations
+[examples/embed](examples/embed) is a complete host application, with its own config
+file and schema. To try it, copy its `config.example.json` to `config.json`
+in the same folder, edit that, and run:
+
+```bash
+GOWORK=off go -C examples/embed run . --config config.json ui
+```
+
+It's a module of its own. Do the same with your command to keep the UI's dependencies
+out of your application's `go.mod`: give its folder a `go.mod` with a `replace` that points
+at your application, and build it with `go -C cmd/yourtool build`.
+
+To start the UI without kong, call `ui.Run`.
+
+### Only the operations
 
 `ops` takes the pool and the River client the host already has. An insert-only
 client is enough. The schema comes from the client.
@@ -150,9 +239,6 @@ results, err := o.Retry(ctx, refs)
 `Retry` and `Cancel` report an outcome for each job. A job that has changed state
 since it was matched is left alone. Work commits in chunks, so an error can
 come with the results of the chunks that already went through.
-
-River logs to stdout by default, so give the client a logger that writes
-elsewhere if stdout is for data.
 
 ## Develop
 

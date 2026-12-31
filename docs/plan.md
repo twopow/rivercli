@@ -83,7 +83,7 @@ Accept when: the 401 case takes one search, one select and one confirm; a select
 survives new jobs shifting the rows; select-all goes past the loaded page; a closed
 popup leaves nothing behind in the rendered view.
 
-### 4. Dashboard, settings and themes
+### 4. Dashboard, settings and themes (done)
 
 Depends on 3.
 
@@ -93,9 +93,9 @@ Scope:
   kind goes to the job list with that filter. Starting with a filter skips it.
 - Pause and resume a queue from the dashboard.
 - Settings inside the app: theme and refresh rate, applied live and remembered. The
-  model reads `theme` and `refresh` on every use. After changing the theme, call
-  `jobDetail.layout`, which keeps styled lines; after changing the rate, call `reload`.
-  `uicmd.UI.Refresh` is nil unless given, so a flag can win over a saved setting.
+  model reads `theme` and `refresh` on every use, and `setTheme` redoes the styled lines
+  that the dashboard and an open job keep. `uicmd.UI.Refresh` is nil unless given, so a flag can win over a
+  saved setting.
 - The library stores settings only through an interface the host passes in, for
   example `ui.SettingsStore` with `Load` and `Save`; without one they last for the
   session. `ui` offers a file-backed store that takes an explicit path. The
@@ -103,8 +103,8 @@ Scope:
 - A light, a dark and a no-color theme at least.
 
 Accept when: dashboard numbers equal `rivercli counts`; both settings survive a
-restart; a missing, corrupt or unwritable settings file falls back to defaults with
-a visible message.
+restart; a missing settings file means the defaults; a corrupt or unwritable one falls
+back to them with a visible message, and the session goes on.
 
 ## Deferred
 
@@ -246,13 +246,42 @@ come out the same. It drops joiners, variation selectors, skin tones and spacing
 signs, so Indic text loses some vowels, and draws `?` where nothing else fits. That's
 the UI only; `jobs show` has the full text.
 
+**What's on the dashboard** is what `counts` prints: jobs by state, queue and kind, the most
+common recent errors, and the oldest waiting job. Both come from `ops.Overview` with the same
+parameters, so the numbers match. Errors come before queues and kinds since there are at
+most ten of them and they're what an operator is looking for. State columns that don't
+fit are summed as `other`, or left out when not even one fits; the total always shows.
+
+**The dashboard refreshes every 10 seconds at most**, however fast the list does, and
+waits four times as long as the last count took if that's longer. It reads the whole jobs
+table. `ctrl+r` doesn't wait.
+
+**Opening an error from the dashboard** searches the failed states for its first line, with
+no time limit. That can find more jobs than the dashboard counted: older ones, and ones
+where the text is only part of the error. The confirmation has the real number.
+
+**The dashboard never changes jobs.** `r` and `c` there only say where to go, even with a
+selection made on the list. Pausing a queue asks first, since it stops work, and takes
+one queue at a time; `queues pause --all` does every one.
+
+**Settings are saved on every change**, from the UI's own loop, so saves can't overtake each
+other and quitting can't lose one. A store should therefore be quick. The file is replaced
+whole through a temporary one, following a symlink and respecting a read-only file. Two
+sessions changing settings at once overwrite each other. A missing file isn't
+reported, since that's how everyone starts.
+
+**`--refresh` isn't saved**, even when the theme is changed in the same session.
+
+**Without color, every theme is drawn as `mono`**, since a cursor made only of color would
+disappear. The choice is still saved.
+
 ## Assumptions
 
 - Postgres only, through pgx v5. River's SQLite support is out of scope.
 - Deleting jobs, editing them, and filtering by tag, priority or metadata aren't
   asked for.
-- `ops.Overview` scans the whole jobs table. If that hurts on a large one, refresh the
-  dashboard less often than the list.
+- `ops.Overview` scans the whole jobs table and gets a minute in the UI. On a table where
+  that isn't enough, the dashboard says so and the job list still works.
 
 ## API gaps
 
