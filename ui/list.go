@@ -21,6 +21,7 @@ type jobList struct {
 	jobs   []*rivertype.JobRow
 	more   bool
 	loaded bool
+	at     time.Time
 	cursor int
 	// ListParams.Before of every page after the first, up to this one
 	anchors []int64
@@ -133,7 +134,7 @@ func (m *model) pressList(key string) tea.Cmd {
 		clear(m.selected)
 	case "enter":
 		if job := l.current(); job != nil {
-			m.detail = &jobDetail{id: job.ID}
+			m.detail = &jobDetail{id: job.ID, at: l.at}
 			m.detail.show(job, false)
 			m.detail.layout(m)
 			return m.reload()

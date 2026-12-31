@@ -78,9 +78,16 @@ func (m *model) viewTitle() string {
 	if n := len(m.selected); n > 0 {
 		left += "  " + m.theme.marked.Render(number(n)+" selected")
 	}
+	at := m.list.at
+	switch {
+	case m.detail != nil:
+		at = m.detail.at
+	case m.home:
+		at = m.dash.at
+	}
 	right := ""
-	if !m.load.at.IsZero() {
-		right = m.theme.dim.Render(m.load.at.Local().Format("15:04:05"))
+	if !at.IsZero() {
+		right = m.theme.dim.Render(at.Local().Format("15:04:05"))
 	}
 	gap := m.width - ansi.StringWidth(left) - ansi.StringWidth(right)
 	if gap < 2 {
@@ -106,6 +113,8 @@ func (m *model) viewStatus() string {
 	switch {
 	case m.running != nil && m.quitting:
 		return m.theme.warn.Render(m.fit("Finishing the current batch, then quitting. ctrl+c quits now"))
+	case m.switching != nil:
+		return m.theme.warn.Render(m.fit(m.switching.progress()))
 	case m.running != nil:
 		return m.theme.warn.Render(m.fit(m.running.progress()))
 	case m.match != nil:

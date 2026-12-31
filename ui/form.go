@@ -29,6 +29,7 @@ var formStates = []rivertype.JobState{
 
 type searchForm struct {
 	scroller
+	from   ops.Filter
 	focus  field
 	errors input
 	kinds  input
@@ -44,6 +45,7 @@ func newSearchForm(f ops.Filter, focus field) *searchForm {
 		states = ops.FailedStates()
 	}
 	form := &searchForm{
+		from:   f,
 		focus:  focus,
 		errors: newInput(f.Error),
 		kinds:  newInput(joinNames(f.Kinds)),
@@ -56,8 +58,16 @@ func newSearchForm(f ops.Filter, focus field) *searchForm {
 	return form
 }
 
+// an odd name, such as a blank one, can't be typed but can be opened from the dashboard
+func editedNames(from []string, in input) []string {
+	if in.String() == joinNames(from) {
+		return from
+	}
+	return splitNames(in.String())
+}
+
 func (p *searchForm) filter() ops.Filter {
-	f := ops.Filter{Kinds: splitNames(p.kinds.String()), Queues: splitNames(p.queues.String())}
+	f := ops.Filter{Kinds: editedNames(p.from.Kinds, p.kinds), Queues: editedNames(p.from.Queues, p.queues)}
 	if value := p.errors.String(); strings.TrimSpace(value) != "" {
 		f.Error = value
 	}

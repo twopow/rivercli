@@ -93,6 +93,11 @@ func TestDashboard(t *testing.T) {
 }
 
 func TestDashboardCursorStaysInSight(t *testing.T) {
+	healthy := &ops.Overview{Queues: []ops.QueueCounts{{Name: "default"}}}
+	h := startHome(t, &fakeSource{overview: healthy}, 40, 9)
+	h.moveTo("queue default")
+	require.Contains(t, h.screen(), "> default")
+
 	for _, size := range [][2]int{{40, 9}, {80, 24}, {200, 60}} {
 		src := &fakeSource{overview: exampleOverview()}
 		for i := range 60 {
@@ -231,6 +236,107 @@ func TestPauseFromDashboard(t *testing.T) {
 	src.err = errors.New("no \x1b[2Jdatabase")
 	h.press("p", "y")
 	require.Contains(t, h.screen(), "Can't pause the queue: no [2Jdatabase")
+}
+
+func TestEveryQueueIsNeverPausedByName(t *testing.T) {
+	src := &fakeSource{overview: exampleOverview()}
+	src.overview.Queues = append(src.overview.Queues, ops.QueueCounts{Name: ops.AllQueues})
+	h := startHome(t, src, 100, 40)
+	h.moveTo("queue *")
+	h.press("p", "y")
+	require.Nil(t, h.m.popup)
+	require.Empty(t, src.switched)
+	require.Contains(t, h.screen(), "River takes “*” for every queue.")
+}
+
+func TestPauseInProgress(t *testing.T) {
+	src := &fakeSource{}
+	src.add(150, discarded, "x")
+	h := startHome(t, src, 100, 40)
+	h.moveTo("queue default")
+	h.press("p")
+	pause := h.m.update(keyPress("y"))
+	require.Contains(t, h.screen(), "Pausing “default”…")
+	h.press("q", "p", "y")
+	require.False(t, h.quit)
+	require.Nil(t, h.m.popup)
+	h.send(pause())
+	require.Contains(t, h.screen(), "Paused queue “default”.")
+	require.NoError(t, h.m.unfinished())
+
+	h.press("p")
+	h.m.update(keyPress("y"))
+	h.press("tab", "A", "r")
+	batch := h.m.update(keyPress("y"))
+	h.press("ctrl+c")
+	h.send(batch())
+	require.True(t, h.quit)
+	require.EqualError(t, h.m.unfinished(), "stopped early. Requeued 100 of 150 jobs. "+
+		"Also quit before the database answered, so queue “default” may not be paused")
+
+	h = startHome(t, src, 100, 40)
+	h.moveTo("queue mail")
+	h.press("p")
+	h.m.update(keyPress("y"))
+	h.press("ctrl+c")
+	require.True(t, h.quit)
+	require.EqualError(t, h.m.unfinished(), "quit before the database answered, so queue “mail” may not be resumed")
+}
+
+func TestSearchFromDashboardStartsEmpty(t *testing.T) {
+	src := &fakeSource{}
+	src.add(40, completed, "401")
+	src.add(20, discarded, "401")
+	h := startHome(t, src, 100, 40)
+	h.m.filter = ops.Filter{States: []rivertype.JobState{completed}, Kinds: []string{"other"}, Queues: []string{"mail"}}
+	h.press("/", "4", "0", "1", "enter")
+	require.True(t, isFailed(h.m.filter.States))
+	require.Empty(t, h.m.filter.Kinds)
+	require.Empty(t, h.m.filter.Queues)
+	h.press("A", "r", "y")
+	require.Len(t, src.changed, 20)
+	h.press("esc", "esc")
+	require.True(t, h.m.home)
+	h.press("f", "enter")
+	require.Equal(t, ops.Filter{}, h.m.filter)
+}
+
+func TestOddNamesSurviveTheForm(t *testing.T) {
+	src := &fakeSource{overview: exampleOverview()}
+	src.overview.Kinds = append(src.overview.Kinds, ops.KindCounts{Kind: " "})
+	h := startHome(t, src, 100, 40)
+	h.moveTo("kind  ")
+	h.press("enter", "f", "enter")
+	require.Equal(t, []string{" "}, h.m.filter.Kinds)
+}
+
+func TestClockBelongsToWhatIsShown(t *testing.T) {
+	src := &fakeSource{overview: exampleOverview()}
+	src.add(3, discarded, "x")
+	m := newModel(t.Context(), src, Options{})
+	clock := time.Date(2026, 1, 1, 10, 0, 0, 0, time.Local)
+	m.now = func() time.Time { return clock }
+	h := open(t, m, 100, 30)
+	h.press("tab")
+	clock = clock.Add(30 * time.Minute)
+	h.tick()
+	require.Contains(t, h.screen(), "10:30:00")
+	clock = clock.Add(time.Minute)
+	opening := m.update(keyPress("enter"))
+	require.Contains(t, h.screen(), "10:30:00")
+	h.send(opening())
+	require.Contains(t, h.screen(), "10:31:00")
+	listing := m.update(keyPress("esc"))
+	require.Contains(t, h.screen(), "10:30:00")
+	h.send(listing())
+	counting := m.update(keyPress("tab"))
+	require.Contains(t, h.screen(), "10:00:00")
+	src.err = errors.New("no database")
+	h.send(counting())
+	require.Contains(t, h.screen(), "10:00:00")
+	src.err = nil
+	h.tick()
+	require.Contains(t, h.screen(), "10:31:00")
 }
 
 func TestDashboardLoads(t *testing.T) {

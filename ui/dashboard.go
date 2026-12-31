@@ -25,6 +25,7 @@ const (
 type dashboard struct {
 	overview *ops.Overview
 	rows     []dashRow
+	at       time.Time
 	// the cursor stays on what it's on, wherever a refresh moves that
 	key      string
 	row, col int
@@ -65,10 +66,10 @@ func (m *model) pressDashboard(key string) tea.Cmd {
 	case "tab":
 		return m.switchScreen()
 	case "/":
-		m.popup = newSearchForm(m.filter, fieldError)
+		m.popup = newSearchForm(ops.Filter{}, fieldError)
 		return nil
 	case "f":
-		m.popup = newSearchForm(m.filter, fieldStates)
+		m.popup = newSearchForm(ops.Filter{}, fieldStates)
 		return nil
 	case "esc":
 		m.status = status{}
@@ -106,8 +107,14 @@ func (m *model) pressDashboard(key string) tea.Cmd {
 		}
 		return m.search(cell.open)
 	case "p":
-		if cell.queue == nil {
+		switch {
+		case m.switching != nil:
+			return nil
+		case cell.queue == nil:
 			m.say(toneInfo, "Move to a queue to pause or resume it.")
+			return nil
+		case cell.queue.Name == ops.AllQueues:
+			m.say(toneBad, "River takes %s for every queue. Use queues pause --all, or resume.", quote(ops.AllQueues))
 			return nil
 		}
 		m.popup = &queuePopup{name: cell.queue.Name, resume: cell.queue.PausedAt != nil}
@@ -168,6 +175,7 @@ func (d *dashboard) scroll(rows []dashRow, height int) {
 	for top > 0 && len(rows[top-1].cells) == 0 {
 		top--
 	}
+	top = max(top, d.row-height+1)
 	d.offset = min(max(d.offset, d.row-height+1), top)
 	d.offset = max(min(d.offset, len(rows)-height), 0)
 }
@@ -407,10 +415,30 @@ type queuePopup struct {
 	resume bool
 }
 
-type queueMsg struct {
+type switching struct {
 	name   string
 	resume bool
-	err    error
+}
+
+type queueMsg struct {
+	switching
+	err error
+}
+
+func (s switching) progress() string {
+	doing := "Pausing"
+	if s.resume {
+		doing = "Resuming"
+	}
+	return doing + " " + quote(clean(s.name)) + "… ctrl+c quits without waiting"
+}
+
+func (s switching) unanswered() string {
+	state := "paused"
+	if s.resume {
+		state = "resumed"
+	}
+	return "quit before the database answered, so queue " + quote(clean(s.name)) + " may not be " + state
 }
 
 func (p *queuePopup) press(m *model, msg tea.KeyPressMsg) tea.Cmd {
@@ -440,6 +468,9 @@ func (p *queuePopup) view(m *model, _ int) popupView {
 }
 
 func (m *model) switchQueue(name string, resume bool) tea.Cmd {
+	change := switching{name, resume}
+	m.switching = &change
+	m.status = status{}
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(m.ctx, loadTimeout)
 		defer cancel()
@@ -447,11 +478,12 @@ func (m *model) switchQueue(name string, resume bool) tea.Cmd {
 		if resume {
 			apply = m.src.ResumeQueue
 		}
-		return queueMsg{name, resume, apply(ctx, name)}
+		return queueMsg{change, apply(ctx, name)}
 	}
 }
 
 func (m *model) queueSwitched(msg queueMsg) tea.Cmd {
+	m.switching = nil
 	verb, done := "pause", "Paused"
 	if msg.resume {
 		verb, done = "resume", "Resumed"

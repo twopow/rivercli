@@ -262,7 +262,11 @@ where the text is only part of the error. The confirmation has the real number.
 
 **The dashboard never changes jobs.** `r` and `c` there only say where to go, even with a
 selection made on the list. Pausing a queue asks first, since it stops work, and takes
-one queue at a time; `queues pause --all` does every one.
+one queue at a time; `queues pause --all` does every one. A queue named `*` is refused,
+since River takes that for all of them. `q` waits for the database's answer; ctrl+c
+doesn't, and exits 1 saying the queue may not be paused.
+
+**Searching from the dashboard starts empty**, since the job list's filter isn't on screen there.
 
 **Settings are saved on every change**, from the UI's own loop, so saves can't overtake each
 other and quitting can't lose one. A store should therefore be quick. The file is replaced

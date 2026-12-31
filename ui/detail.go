@@ -3,6 +3,7 @@ package ui
 import (
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -16,6 +17,7 @@ type jobDetail struct {
 	id     int64
 	job    *rivertype.JobRow
 	gone   bool
+	at     time.Time
 	lines  []string
 	offset int
 }

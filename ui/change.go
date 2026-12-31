@@ -284,6 +284,18 @@ func (r *running) progress() string {
 }
 
 func (m *model) unfinished() error {
+	err := m.unfinishedChange()
+	switch {
+	case m.switching == nil:
+		return err
+	case err == nil:
+		return errors.New(m.switching.unanswered())
+	default:
+		return fmt.Errorf("%w Also %s", err, m.switching.unanswered())
+	}
+}
+
+func (m *model) unfinishedChange() error {
 	if run := m.running; run != nil {
 		r := newReport(run, run.err)
 		if !run.stopped {

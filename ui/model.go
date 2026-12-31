@@ -63,7 +63,9 @@ type model struct {
 	load    loading
 	status  status
 	running *running
-	last    *report
+	// the queue being paused or resumed
+	switching *switching
+	last      *report
 	// quit once the running change stops
 	quitting bool
 }
@@ -74,7 +76,6 @@ type loading struct {
 	again  bool
 	cancel context.CancelFunc
 	err    error
-	at     time.Time
 	began  time.Time
 	took   time.Duration
 }
@@ -158,8 +159,11 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		next := m.loaded(msg.err)
-		if msg.err == nil && m.list.show(msg.page) {
-			return m.reload()
+		if msg.err == nil {
+			m.list.at = m.now()
+			if m.list.show(msg.page) {
+				return m.reload()
+			}
 		}
 		return next
 	case overviewMsg:
@@ -167,7 +171,7 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 		if msg.err == nil {
-			m.dash.overview = msg.overview
+			m.dash.overview, m.dash.at = msg.overview, m.now()
 			m.dash.rows = m.dashboardRows()
 		}
 		return m.loaded(msg.err)
@@ -184,6 +188,7 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		next := m.loaded(msg.err)
 		if msg.err == nil {
 			m.detail.show(msg.job, gone)
+			m.detail.at = m.now()
 			if !m.tooSmall() {
 				m.detail.layout(m)
 			}
@@ -260,7 +265,7 @@ func (m *model) pressAnywhere(key string) (tea.Cmd, bool) {
 }
 
 func (m *model) quit() tea.Cmd {
-	if m.running != nil {
+	if m.running != nil || m.switching != nil {
 		return nil
 	}
 	return tea.Quit
@@ -335,9 +340,6 @@ func (m *model) loaded(err error) tea.Cmd {
 	m.load.err = err
 	if errors.Is(err, context.DeadlineExceeded) {
 		m.load.err = fmt.Errorf("no answer within %s", loadTimeout)
-	}
-	if err == nil {
-		m.load.at = m.now()
 	}
 	if m.load.again {
 		return m.reload()
