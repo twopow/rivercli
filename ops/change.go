@@ -142,6 +142,9 @@ func (o *Ops) changeTx(ctx context.Context, refs []JobRef, outcome outcomeFunc, 
 	}
 	results := make([]JobResult, 0, len(refs))
 	err := pgx.BeginFunc(ctx, o.pool, func(tx pgx.Tx) error {
+		if err := o.checkOthers(ctx, tx); err != nil {
+			return err
+		}
 		locked, err := queryRefs(ctx, tx, "select id, state::text from "+o.qualify("river_job")+
 			" where id = any(@ids::bigint[]) order by id for update", pgx.NamedArgs{"ids": ids})
 		if err != nil {

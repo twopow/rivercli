@@ -123,6 +123,31 @@ func TestSchemaFromTheSearchPath(t *testing.T) {
 	})
 }
 
+func TestFirstSchemaOnThePathWins(t *testing.T) {
+	first, second := pgtest.New(t), pgtest.New(t)
+	t.Setenv("RIVER_SCHEMA", "")
+	app := first.Schema + "_app"
+	createSchema(t, first, app)
+	for _, db := range []*pgtest.DB{first, second} {
+		db.InsertQueue(t, "default")
+	}
+	for _, path := range []string{first.Schema + "," + second.Schema, app + "," + first.Schema + "," + second.Schema} {
+		t.Setenv("DATABASE_URL", withParam(t, first.URL, "search_path", path))
+		id := first.Insert(t, pgtest.Job{State: rivertype.JobStateDiscarded})
+		other := second.Insert(t, pgtest.Job{State: rivertype.JobStateDiscarded})
+		code, stdout, stderr := runCLI(t, "jobs", "retry", "--failed", "--yes")
+		require.Equal(t, commands.ExitOK, code, stderr)
+		require.Equal(t, "discarded\t1\tretried\n", stdout)
+		require.Equal(t, "available", states(t, first)[id])
+		require.Equal(t, "discarded", states(t, second)[other])
+
+		heard := listen(t, first, first.Schema, second.Schema)
+		code, _, stderr = runCLI(t, "queues", "pause", "default")
+		require.Equal(t, commands.ExitOK, code, stderr)
+		require.Equal(t, []string{first.Schema + " pause"}, heard())
+	}
+}
+
 func TestSchemaSkipsWhatIsntATable(t *testing.T) {
 	db := pgtest.New(t)
 	t.Setenv("RIVER_SCHEMA", "")
@@ -141,6 +166,21 @@ func TestSchemaSkipsWhatIsntATable(t *testing.T) {
 	code, _, stderr = runCLI(t, "queues", "pause", "default")
 	require.Equal(t, commands.ExitOK, code, stderr)
 	require.Equal(t, []string{db.Schema + " pause"}, heard(), "a worker without a schema would find the view")
+}
+
+func TestSchemaBehindALoneQueueTable(t *testing.T) {
+	db := pgtest.New(t)
+	t.Setenv("RIVER_SCHEMA", "")
+	db.InsertQueue(t, "default")
+	app := db.Schema + "_app"
+	createSchema(t, db, app)
+	_, err := db.Pool.Exec(t.Context(), "create table "+pgx.Identifier{app, "river_queue"}.Sanitize()+" (like "+db.Table("river_queue")+")")
+	require.NoError(t, err)
+	t.Setenv("DATABASE_URL", withParam(t, db.URL, "search_path", app+","+db.Schema))
+	heard := listen(t, db, db.Schema, app)
+	code, _, stderr := runCLI(t, "queues", "pause", "default")
+	require.Equal(t, commands.ExitOK, code, stderr)
+	require.Equal(t, []string{db.Schema + " pause"}, heard())
 }
 
 func TestSchemaTheRoleCantUse(t *testing.T) {

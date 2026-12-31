@@ -2,6 +2,7 @@ package ops
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -29,10 +30,33 @@ func New(pool *pgxpool.Pool, client *river.Client[pgx.Tx]) *Ops {
 	return &Ops{pool: pool, client: client}
 }
 
-// AlsoNotify repeats every pause, resume and cancel through another client for the same
-// tables. River's workers listen under the Schema of their own client, so this reaches
-// ones that have another name for it, or none. Call it before using o.
+// for workers whose client has another Schema for the same tables, or none; not safe once o is in use
 func (o *Ops) AlsoNotify(client *river.Client[pgx.Tx]) { o.others = append(o.others, client) }
+
+// each client makes the whole change, so one with other tables would change another River
+func (o *Ops) checkOthers(ctx context.Context, tx pgx.Tx) error {
+	var mine, theirs []string
+	for _, other := range o.others {
+		for _, table := range []string{"river_job", "river_queue"} {
+			mine = append(mine, qualify(o.client, table))
+			theirs = append(theirs, qualify(other, table))
+		}
+	}
+	if len(theirs) == 0 {
+		return nil
+	}
+	var same bool
+	err := tx.QueryRow(ctx, `
+		select bool_and(coalesce(to_regclass(mine) = to_regclass(theirs), false))
+		from unnest($1::text[], $2::text[]) as names (mine, theirs)`, mine, theirs).Scan(&same)
+	if err != nil {
+		return fmt.Errorf("compare the clients' tables: %w", err)
+	}
+	if !same {
+		return errors.New("a client given to AlsoNotify leads to other tables than the main one")
+	}
+	return nil
+}
 
 type Filter struct {
 	// nil for any; an empty list is an error, so one that came out empty can't match every job
@@ -48,13 +72,16 @@ func FailedStates() []rivertype.JobState {
 }
 
 func (f Filter) validate() error {
-	for name, empty := range map[string]bool{
-		"states": f.States != nil && len(f.States) == 0,
-		"kinds":  f.Kinds != nil && len(f.Kinds) == 0,
-		"queues": f.Queues != nil && len(f.Queues) == 0,
+	for _, list := range []struct {
+		name  string
+		empty bool
+	}{
+		{"states", f.States != nil && len(f.States) == 0},
+		{"kinds", f.Kinds != nil && len(f.Kinds) == 0},
+		{"queues", f.Queues != nil && len(f.Queues) == 0},
 	} {
-		if empty {
-			return fmt.Errorf("the filter has an empty list of %s, which would match none; use nil for any", name)
+		if list.empty {
+			return fmt.Errorf("the filter has an empty list of %s, which would match none; use nil for any", list.name)
 		}
 	}
 	for _, state := range f.States {
@@ -207,8 +234,10 @@ func queryRefs(ctx context.Context, db querier, sql string, args pgx.NamedArgs) 
 	})
 }
 
-func (o *Ops) qualify(name string) string {
-	if schema := o.client.Schema(); schema != "" {
+func (o *Ops) qualify(name string) string { return qualify(o.client, name) }
+
+func qualify(client *river.Client[pgx.Tx], name string) string {
+	if schema := client.Schema(); schema != "" {
 		return pgx.Identifier{schema, name}.Sanitize()
 	}
 	return pgx.Identifier{name}.Sanitize()

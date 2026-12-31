@@ -38,7 +38,9 @@ func resolveSchema(ctx context.Context, pool *pgxpool.Pool, parsed *kong.Context
 	var schema string
 	var current, unqualified bool
 	err := pool.QueryRow(ctx, `
-		select n.nspname::text, path.position = 1, c.oid is not distinct from to_regclass('river_job')
+		select n.nspname::text, path.position = 1,
+			c.oid is not distinct from to_regclass('river_job') and
+			to_regclass(quote_ident(n.nspname) || '.river_queue') is not distinct from to_regclass('river_queue')
 		from unnest(current_schemas(false)) with ordinality as path (name, position)
 		join pg_catalog.pg_namespace n on n.nspname = path.name
 		join pg_catalog.pg_class c on c.relnamespace = n.oid
@@ -63,12 +65,16 @@ func resolveSchema(ctx context.Context, pool *pgxpool.Pool, parsed *kong.Context
 }
 
 func schemaSource(parsed *kong.Context) string {
-	if slices.ContainsFunc(parsed.Path, func(path *kong.Path) bool {
-		return path.Flag != nil && path.Flag.Name == "schema" && !path.Resolved
-	}) {
+	if schemaOnCommandLine(parsed) {
 		return "--schema"
 	}
 	return "RIVER_SCHEMA"
+}
+
+func schemaOnCommandLine(parsed *kong.Context) bool {
+	return slices.ContainsFunc(parsed.Path, func(path *kong.Path) bool {
+		return path.Flag != nil && path.Flag.Name == "schema" && !path.Resolved
+	})
 }
 
 func searchPathSource(source string) string {
