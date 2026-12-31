@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 
 	"github.com/alecthomas/kong"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -15,6 +16,7 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/twopow/rivercli/commands"
 	"github.com/twopow/rivercli/ops"
+	"github.com/twopow/rivercli/ui"
 	"github.com/twopow/rivercli/ui/uicmd"
 )
 
@@ -71,6 +73,9 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	})
 	if err != nil {
 		return err
+	}
+	if dir, err := os.UserConfigDir(); err == nil {
+		app.UI.Settings = ui.FileSettings(filepath.Join(dir, "acme-jobs", "settings.json"))
 	}
 	return commands.Run(ctx, parsed, &commands.Env{
 		Ops:     ops.New(pool, client),
