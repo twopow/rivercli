@@ -1,0 +1,4 @@
+{
+  "database": { "dsn": "postgres://localhost:5432/acme" },
+  "jobs": { "schema": "jobs" }
+}
