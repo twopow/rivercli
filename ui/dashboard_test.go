@@ -396,6 +396,12 @@ func TestSlowListBacksOff(t *testing.T) {
 		h.send(slow())
 	}
 	require.Equal(t, []time.Duration{160 * time.Second, DefaultRefresh}, waits)
+
+	src.err = errors.New("no route to host")
+	failing := m.update(tickMsg{m.load.seq})
+	clock = clock.Add(loadTimeout)
+	h.send(failing())
+	require.Equal(t, maxErrorWait, waits[2], "it could be back any moment")
 }
 
 func TestVisitingTheDashboardDoesntCountAgain(t *testing.T) {
@@ -430,7 +436,11 @@ func TestVisitingTheDashboardDoesntCountAgain(t *testing.T) {
 	src.err = errors.New("too late")
 	h.send(listing())
 	require.NotContains(t, h.screen(), "too late")
+	h.press("tab", "ctrl+r")
+	require.Contains(t, h.screen(), "Can't refresh, still trying: too late")
 	src.err = nil
+	visit(0, "tab")
+	require.NotContains(t, h.screen(), "too late", "that was the list's trouble")
 	h.tick()
 	require.Equal(t, 2, src.overviews, "the timer still counts")
 

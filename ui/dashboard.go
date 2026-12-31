@@ -20,7 +20,8 @@ const (
 	// counting reads the whole jobs table
 	dashboardRefresh = 10 * time.Second
 	// a load gets at most a fifth of the time
-	idleShare = 4
+	idleShare    = 4
+	maxErrorWait = time.Minute
 )
 
 type dashboard struct {
@@ -54,7 +55,12 @@ type dashCell struct {
 func (m *model) onDashboard() bool { return m.home && m.detail == nil }
 
 func (m *model) wait() time.Duration {
-	wait := max(m.refresh, idleShare*m.load.took)
+	idle := idleShare * m.load.took
+	if m.load.err != nil {
+		// it may just be unreachable, so don't leave it for long
+		idle = min(idle, maxErrorWait)
+	}
+	wait := max(m.refresh, idle)
 	if m.onDashboard() {
 		return max(wait, dashboardRefresh)
 	}
