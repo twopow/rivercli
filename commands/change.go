@@ -45,9 +45,11 @@ type ChangeFlags struct {
 	Yes bool `help:"Change every job that matches the filter. Without it, only show what would happen."`
 }
 
-func (c *ChangeFlags) Validate() error {
+func (c *ChangeFlags) Validate(parsed *kong.Context) error {
 	filtered := !c.Empty()
 	switch {
+	case len(c.IDs) > 0 && !c.Yes && onCommandLine(parsed, "yes"):
+		return errors.New("--yes=false has no effect on job IDs, which change at once")
 	case len(c.IDs) > 0 && filtered:
 		return errors.New("give either job IDs or a filter, not both")
 	case len(c.IDs) == 0 && !filtered:

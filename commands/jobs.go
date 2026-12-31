@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 
@@ -73,15 +74,7 @@ func (c *JobsListCmd) writer(env *Env) func([]*rivertype.JobRow) error {
 			return writeJSON(env.Stdout, values...)
 		}
 	case c.IDs:
-		// one write per page, so an interrupted pipe is unlikely to see half an id
-		return func(jobs []*rivertype.JobRow) error {
-			var b bytes.Buffer
-			for _, job := range jobs {
-				_, _ = fmt.Fprintln(&b, job.ID)
-			}
-			_, err := env.Stdout.Write(b.Bytes())
-			return err
-		}
+		return func(jobs []*rivertype.JobRow) error { return writeIDs(env.Stdout, jobs) }
 	default:
 		table := &table{
 			out:    newOutput(env),
@@ -95,6 +88,29 @@ func (c *JobsListCmd) writer(env *Env) func([]*rivertype.JobRow) error {
 			return table.write(rows)
 		}
 	}
+}
+
+// posix's minimum PIPE_BUF; larger pipe writes can be cut mid-id, leaving another job's id
+const atomicWrite = 512
+
+func writeIDs(w io.Writer, jobs []*rivertype.JobRow) error {
+	var pending []byte
+	for _, job := range jobs {
+		line := strconv.AppendInt(nil, job.ID, 10)
+		line = append(line, '\n')
+		if len(pending)+len(line) > atomicWrite {
+			if _, err := w.Write(pending); err != nil {
+				return err
+			}
+			pending = pending[:0]
+		}
+		pending = append(pending, line...)
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	_, err := w.Write(pending)
+	return err
 }
 
 func jobRow(job *rivertype.JobRow) []cell {

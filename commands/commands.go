@@ -7,6 +7,7 @@ import (
 
 	"github.com/alecthomas/kong"
 
+	"github.com/twopow/rivercli/internal/text"
 	"github.com/twopow/rivercli/ops"
 )
 
@@ -36,8 +37,17 @@ type Commands struct {
 
 func Run(ctx context.Context, parsed *kong.Context, env *Env) error {
 	parsed.BindTo(ctx, (*context.Context)(nil))
-	return parsed.Run(env)
+	if err := parsed.Run(env); err != nil {
+		return safeError{err}
+	}
+	return nil
 }
+
+// postgres errors can carry a job's text, and hosts print them
+type safeError struct{ error }
+
+func (e safeError) Error() string { return text.Line(e.error.Error()) }
+func (e safeError) Unwrap() error { return e.error }
 
 type usageError struct{ error }
 

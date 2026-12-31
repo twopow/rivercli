@@ -139,6 +139,12 @@ types. Every command and the UI take their filters from it.
 **IDs accept any state.** With `jobs list --ids | jobs retry -`, a job that completes in
 between runs again. That's accepted, since a bare ID carries no state; the filter form
 rechecks it. An invalid ID on stdin is a usage error and nothing is changed.
+`--yes=false` with IDs is a usage error too, since IDs change at once.
+
+**A cut-off ID is another job's ID**, so `--ids` writes whole lines of at most 512 bytes
+at a time, which a local pipe never splits even if `list` is killed. Over a network, such
+as `ssh host rivercli jobs list --ids`, a cut is still possible. That's accepted:
+requiring a final newline would catch it, but break `printf 5 | rivercli jobs retry -`.
 
 **`--yes` must come from the command line.** Kong can fill flags from a host's env vars or
 config files, so the command looks for the flag in kong's parsed path and ignores any
@@ -181,7 +187,8 @@ which pile up when River's scheduler isn't running.
 silently cut short.
 
 **Untrusted text.** Kinds, queues, arguments and errors are printed literally with
-control and bidirectional characters removed. `internal/text.Line` does it for one
+control and bidirectional characters removed. `commands.Run` does the same to the text of
+the error it returns, since a Postgres message can carry a job's text. `internal/text.Line` does it for one
 line and `text.Block` for several, which `jobs show` indents so a job's text can't pass
 for a field. JSON output keeps the full value and writes those characters as `\u`
 escapes, since Go's encoder leaves DEL, C1 and bidirectional ones raw.
