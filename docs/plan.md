@@ -173,7 +173,15 @@ reading `NO_COLOR` is up to the binary. `counts` prints a table in a terminal an
 number per line otherwise.
 
 **Schema.** Always from `Client.Schema()`, for our own SQL too. Empty means the
-connection's search path.
+connection's search path. The standalone command picks what to give its client:
+`--schema`, then `RIVER_SCHEMA`, then the first schema on the search path with a
+`river_job` table. It asks Postgres for that one instead of parsing the connection
+string, so quoting, `"$user"`, `options` and role defaults all count. Leaving the
+client's schema empty isn't enough when River's is later on the path: reads find the
+tables, but River notifies workers under the path's first schema, so they'd miss a
+cancel or a pause. When it is the first, the client's stays empty, since River rejects
+some names, such as ones with a dash, that work as the current schema. The lookup runs
+before every command, so `ui` exits with an error when it can't connect at the start.
 
 **Failed** means `retryable` and `discarded`.
 

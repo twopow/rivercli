@@ -40,8 +40,22 @@ show in the process list.
 | --- | --- |
 | `DATABASE_URL` | Postgres connection string |
 | `PGHOST`, `PGDATABASE`, `PGSERVICE` and the other `PG*` | Used when `DATABASE_URL` isn't set |
-| `RIVER_SCHEMA`, or `--schema` | Schema of River's tables, if it isn't on the search path |
+| `RIVER_SCHEMA`, or `--schema` | Schema of River's tables, if the connection's `search_path` doesn't lead to them |
 | `NO_COLOR` | Turns color off |
+
+The schema is the first of these that's set:
+
+1. `--schema`
+2. `RIVER_SCHEMA`
+3. The connection's `search_path`: the first schema on it that has a `river_job`
+   table. It can come from the connection string, as in
+   `postgres://user:password@localhost:5432/app?search_path=jobs`, from
+   `options=-c%20search_path%3Djobs` or `PGOPTIONS`, or from the role's or database's
+   default. Postgres reads it, so lists, quotes and `"$user"` work as usual.
+
+If your app and River use different schemas, the app's `search_path` won't lead to
+River's tables, so set `RIVER_SCHEMA`. When they aren't found, the error says where
+rivercli looked and which schemas have a `river_job` table.
 
 River's tables have to exist already. `river migrate-up` creates them.
 
@@ -224,7 +238,9 @@ To start the UI without kong, call `ui.Run`.
 ### Only the operations
 
 `ops` takes the pool and the River client the host already has. An insert-only
-client is enough. The schema comes from the client.
+client is enough. The schema comes from the client's `Schema`; if that's empty, unqualified
+names follow the pool's `search_path`. Name it when River's schema isn't the first on that
+path, or running workers won't hear about a cancel or a pause.
 
 ```go
 o := ops.New(pool, client)

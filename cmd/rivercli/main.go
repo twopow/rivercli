@@ -26,7 +26,7 @@ import (
 var version string
 
 type cli struct {
-	Schema  string           `help:"Postgres schema River's tables are in. Defaults to the connection's search path." env:"RIVER_SCHEMA" placeholder:"NAME"`
+	Schema  string           `help:"Postgres schema River's tables are in. Defaults to the first on the connection's search_path that has them." env:"RIVER_SCHEMA" placeholder:"NAME"`
 	Version kong.VersionFlag `help:"Print the version and exit."`
 
 	commands.Commands
@@ -72,13 +72,17 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		return err
 	}
 	defer pool.Close()
+	schema, err := resolveSchema(ctx, pool, parsed, app.Schema)
+	if err != nil {
+		return err
+	}
 	logs := stderr
 	if parsed.Command() == "ui" {
 		// it would draw over the UI
 		logs = io.Discard
 	}
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Schema: app.Schema,
+		Schema: schema,
 		// river logs to stdout by default
 		Logger: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})),
 	})

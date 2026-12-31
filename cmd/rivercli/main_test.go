@@ -137,7 +137,9 @@ func TestDatabaseConfiguration(t *testing.T) {
 }
 
 func TestUINeedsATerminal(t *testing.T) {
-	t.Setenv("DATABASE_URL", "postgres://localhost/unused")
+	db := pgtest.New(t)
+	t.Setenv("DATABASE_URL", db.URL)
+	t.Setenv("RIVER_SCHEMA", db.Schema)
 	code, stdout, stderr := runCLI(t, "ui", "--failed", "--error", "401 Unauthorized")
 	require.Equal(t, commands.ExitFailure, code)
 	require.Empty(t, stdout)
