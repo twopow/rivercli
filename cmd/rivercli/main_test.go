@@ -183,9 +183,9 @@ func TestSettingsStore(t *testing.T) {
 	dir, err := os.UserConfigDir()
 	require.NoError(t, err)
 	require.NoError(t, settingsStore().Save(t.Context(), ui.Settings{Theme: "dark"}))
-	contents, err := os.ReadFile(filepath.Join(dir, "rivercli", "settings.json"))
+	saved, err := ui.FileSettings(filepath.Join(dir, "rivercli", "settings.json")).Load(t.Context())
 	require.NoError(t, err)
-	require.Contains(t, string(contents), "dark")
+	require.Equal(t, "dark", saved.Theme)
 
 	t.Setenv("HOME", "")
 	t.Setenv("XDG_CONFIG_HOME", "")

@@ -145,14 +145,15 @@ func (db *DB) CompleteWhenAwaited(t *testing.T, id int64) func() bool {
 	require.NoError(t, err)
 	_, err = tx.Exec(t.Context(), "update "+db.Table("river_job")+" set state = 'completed', finalized_at = now() where id = $1", id)
 	require.NoError(t, err)
-	pid := tx.Conn().PgConn().PID()
+	var pid int
+	require.NoError(t, tx.QueryRow(t.Context(), "select pg_backend_pid()").Scan(&pid))
 
 	awaited := make(chan bool, 1)
 	go func() {
 		waiting := false
 		for start := time.Now(); !waiting && time.Since(start) < 10*time.Second; time.Sleep(5 * time.Millisecond) {
 			_ = db.Pool.QueryRow(t.Context(),
-				"select exists (select from pg_locks where not granted and $1 = any(pg_blocking_pids(pid)))", int32(pid)).Scan(&waiting)
+				"select exists (select from pg_locks where not granted and $1 = any(pg_blocking_pids(pid)))", pid).Scan(&waiting)
 		}
 		awaited <- tx.Commit(t.Context()) == nil && waiting
 	}()
