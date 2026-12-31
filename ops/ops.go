@@ -1,0 +1,198 @@
+package ops
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
+)
+
+var ErrNotFound = rivertype.ErrNotFound
+
+const (
+	DefaultPageSize = 100
+	MaxPageSize     = 10_000
+)
+
+type Ops struct {
+	pool   *pgxpool.Pool
+	client *river.Client[pgx.Tx]
+}
+
+func New(pool *pgxpool.Pool, client *river.Client[pgx.Tx]) *Ops {
+	return &Ops{pool: pool, client: client}
+}
+
+type Filter struct {
+	States []rivertype.JobState
+	Kinds  []string
+	Queues []string
+	// case-insensitive substring of the latest attempt's error
+	Error string
+}
+
+func FailedStates() []rivertype.JobState {
+	return []rivertype.JobState{rivertype.JobStateRetryable, rivertype.JobStateDiscarded}
+}
+
+func (f Filter) validate() error {
+	for _, state := range f.States {
+		if !slices.Contains(rivertype.JobStates(), state) {
+			return fmt.Errorf("unknown job state %q", state)
+		}
+	}
+	return nil
+}
+
+type ListParams struct {
+	Filter Filter
+	// zero means DefaultPageSize
+	Limit int
+	// only jobs with a lower id; zero starts from the newest
+	Before int64
+}
+
+type Page struct {
+	Jobs []*rivertype.JobRow
+	// pass as ListParams.Before for the next page; zero when there isn't one
+	Next int64
+}
+
+const (
+	latestError   = `errors[array_upper(errors, 1)]->>'error'`
+	errorContains = latestError + ` ilike @rivercli_error`
+)
+
+var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+
+func likePattern(s string) string {
+	return "%" + likeEscaper.Replace(s) + "%"
+}
+
+func (o *Ops) List(ctx context.Context, params ListParams) (*Page, error) {
+	if err := params.Filter.validate(); err != nil {
+		return nil, err
+	}
+	limit := params.Limit
+	if limit == 0 {
+		limit = DefaultPageSize
+	}
+	if limit < 0 || limit > MaxPageSize {
+		return nil, fmt.Errorf("limit must be between 1 and %d", MaxPageSize)
+	}
+
+	filter := params.Filter
+	query := river.NewJobListParams().
+		OrderBy(river.JobListOrderByID, river.SortOrderDesc).
+		First(limit)
+	if len(filter.States) > 0 {
+		query = query.States(filter.States...)
+	}
+	if len(filter.Kinds) > 0 {
+		query = query.Kinds(filter.Kinds...)
+	}
+	if len(filter.Queues) > 0 {
+		query = query.Queues(filter.Queues...)
+	}
+	if filter.Error != "" {
+		query = query.Where(errorContains, river.NamedArgs{"rivercli_error": likePattern(filter.Error)})
+	}
+	if params.Before != 0 {
+		query = query.After(river.JobListCursorFromJob(&rivertype.JobRow{ID: params.Before}))
+	}
+
+	result, err := o.client.JobList(ctx, query)
+	if err != nil {
+		return nil, fmt.Errorf("list jobs: %w", err)
+	}
+	page := &Page{Jobs: result.Jobs}
+	if len(result.Jobs) == limit {
+		page.Next = result.Jobs[limit-1].ID
+	}
+	return page, nil
+}
+
+func (o *Ops) Get(ctx context.Context, id int64) (*rivertype.JobRow, error) {
+	job, err := o.client.JobGet(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("get job %d: %w", id, err)
+	}
+	return job, nil
+}
+
+type JobRef struct {
+	ID int64
+	// state the change was confirmed against; empty accepts any
+	State rivertype.JobState
+}
+
+func (o *Ops) Match(ctx context.Context, filter Filter) ([]JobRef, error) {
+	if err := filter.validate(); err != nil {
+		return nil, err
+	}
+	where := []string{"true"}
+	args := pgx.NamedArgs{}
+	if len(filter.States) > 0 {
+		states := make([]string, len(filter.States))
+		for i, state := range filter.States {
+			states[i] = string(state)
+		}
+		where = append(where, "state = any(@states::text[]::"+o.qualify("river_job_state")+"[])")
+		args["states"] = states
+	}
+	if len(filter.Kinds) > 0 {
+		where = append(where, "kind = any(@kinds::text[])")
+		args["kinds"] = filter.Kinds
+	}
+	if len(filter.Queues) > 0 {
+		where = append(where, "queue = any(@queues::text[])")
+		args["queues"] = filter.Queues
+	}
+	if filter.Error != "" {
+		where = append(where, errorContains)
+		args["rivercli_error"] = likePattern(filter.Error)
+	}
+	refs, err := queryRefs(ctx, o.pool, "select id, state::text from "+o.qualify("river_job")+
+		" where "+strings.Join(where, " and ")+" order by id desc", args)
+	if err != nil {
+		return nil, fmt.Errorf("match jobs: %w", err)
+	}
+	return refs, nil
+}
+
+func (o *Ops) Lookup(ctx context.Context, ids []int64) ([]JobRef, error) {
+	refs, err := queryRefs(ctx, o.pool, "select id, state::text from "+o.qualify("river_job")+
+		" where id = any(@ids::bigint[]) order by id desc", pgx.NamedArgs{"ids": ids})
+	if err != nil {
+		return nil, fmt.Errorf("look up jobs: %w", err)
+	}
+	return refs, nil
+}
+
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+func queryRefs(ctx context.Context, db querier, sql string, args pgx.NamedArgs) ([]JobRef, error) {
+	rows, err := db.Query(ctx, sql, args)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (JobRef, error) {
+		var ref JobRef
+		err := row.Scan(&ref.ID, &ref.State)
+		return ref, err
+	})
+}
+
+func (o *Ops) qualify(name string) string {
+	if schema := o.client.Schema(); schema != "" {
+		return pgx.Identifier{schema, name}.Sanitize()
+	}
+	return pgx.Identifier{name}.Sanitize()
+}
