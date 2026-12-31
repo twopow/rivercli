@@ -15,12 +15,14 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/twopow/rivercli/commands"
 	"github.com/twopow/rivercli/ops"
+	"github.com/twopow/rivercli/ui/uicmd"
 )
 
 type cli struct {
 	Config string `help:"The app's config file." default:"config.json" placeholder:"PATH"`
 
 	commands.Commands
+	UI uicmd.UI `cmd:"" help:"Find and manage jobs in a terminal UI."`
 }
 
 func main() {
@@ -58,17 +60,23 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 		return errors.New("invalid database.dsn")
 	}
 	defer pool.Close()
+	logs := stderr
+	if parsed.Command() == "ui" {
+		// it would draw over the UI
+		logs = io.Discard
+	}
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Schema: config.Jobs.Schema,
-		Logger: slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn})),
+		Logger: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})),
 	})
 	if err != nil {
 		return err
 	}
 	return commands.Run(ctx, parsed, &commands.Env{
-		Ops:    ops.New(pool, client),
-		Stdin:  stdin,
-		Stdout: stdout,
-		Stderr: stderr,
+		Ops:     ops.New(pool, client),
+		Stdin:   stdin,
+		Stdout:  stdout,
+		Stderr:  stderr,
+		Environ: os.Environ(),
 	})
 }

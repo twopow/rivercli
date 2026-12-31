@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 	"github.com/riverqueue/river/rivermigrate"
 	"github.com/stretchr/testify/require"
 	"github.com/twopow/rivercli/commands"
+	"github.com/twopow/rivercli/ui"
 )
 
 type syncArgs struct {
@@ -90,6 +92,9 @@ func TestRequeueAfterTokenExpired(t *testing.T) {
 	require.Equal(t, "discarded\t2\tretried\n", jobs("", append([]string{"jobs", "retry", "--yes"}, search...)...))
 	count(3, "--state", "completed")
 	count(0, search...)
+
+	err = run(t.Context(), []string{"--config", path, "ui"}, strings.NewReader(""), io.Discard, io.Discard)
+	require.ErrorIs(t, err, ui.ErrNotTerminal)
 }
 
 func setup(t *testing.T) (*Config, *pgxpool.Pool) {
