@@ -78,7 +78,7 @@ func TestCountsAddUpInANarrowTerminal(t *testing.T) {
 		for _, table := range tables {
 			lines := strings.Split(table, "\n")
 			columns := strings.Fields(lines[0])[1:]
-			all := len(columns) == 1+len(rivertype.JobStates())
+			all := slices.Contains(columns, string(jobtext.States[len(jobtext.States)-1]))
 			require.Equal(t, "total", columns[0])
 			require.Equal(t, !all && len(columns) > 1, slices.Contains(columns, "other"), lines[0])
 			if width == 0 || width == 200 {
