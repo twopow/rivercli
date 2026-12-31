@@ -31,6 +31,8 @@ type cli struct {
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// a second signal kills it
+	context.AfterFunc(ctx, stop)
 	code := run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 	stop()
 	os.Exit(code)
@@ -75,10 +77,11 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		return err
 	}
 	return commands.Run(ctx, parsed, &commands.Env{
-		Ops:    ops.New(pool, client),
-		Stdin:  stdin,
-		Stdout: stdout,
-		Stderr: stderr,
+		Ops:     ops.New(pool, client),
+		Stdin:   stdin,
+		Stdout:  stdout,
+		Stderr:  stderr,
+		NoColor: os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb",
 	})
 }
 

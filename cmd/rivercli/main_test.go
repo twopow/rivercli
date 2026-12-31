@@ -15,8 +15,13 @@ import (
 
 func runCLI(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
+	return runCLIWithInput(t, "", args...)
+}
+
+func runCLIWithInput(t *testing.T, stdin string, args ...string) (int, string, string) {
+	t.Helper()
 	var stdout, stderr bytes.Buffer
-	code := run(t.Context(), args, strings.NewReader(""), &stdout, &stderr)
+	code := run(t.Context(), args, strings.NewReader(stdin), &stdout, &stderr)
 	return code, stdout.String(), stderr.String()
 }
 
@@ -78,6 +83,28 @@ func TestUsageErrors(t *testing.T) {
 		{"jobs", "list", "--queue", "a,"},
 		{"jobs", "list", "--state="},
 		{"jobs", "list", "--state", "retryable,"},
+		{"jobs", "list", "--json", "--ids"},
+		{"jobs", "show"},
+		{"jobs", "show", "0"},
+		{"jobs", "show", "abc"},
+		{"jobs", "retry"},
+		{"jobs", "retry", "--yes"},
+		{"jobs", "retry", "--failed=false", "--yes"},
+		{"jobs", "retry", "--error=", "--yes"},
+		{"jobs", "retry", ""},
+		{"jobs", "retry", "0"},
+		{"jobs", "retry", "-5"},
+		{"jobs", "retry", "5,6"},
+		{"jobs", "retry", "5", "--failed"},
+		{"jobs", "retry", "-", "--failed", "--yes"},
+		{"jobs", "retry", "-", "5"},
+		{"jobs", "cancel"},
+		{"jobs", "cancel", "5", "--kind", "a"},
+		{"queues", "pause"},
+		{"queues", "pause", ""},
+		{"queues", "pause", "*"},
+		{"queues", "pause", "a", "--all"},
+		{"queues", "resume"},
 	} {
 		code, stdout, stderr := runCLI(t, args...)
 		require.Equal(t, commands.ExitUsage, code, args)

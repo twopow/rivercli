@@ -14,17 +14,24 @@ const (
 	ExitOK      = 0
 	ExitFailure = 1
 	ExitUsage   = 2
+	// some of the jobs asked for failed or weren't found
+	ExitPartial = 3
 )
 
 type Env struct {
-	Ops    *ops.Ops
-	Stdin  io.Reader
-	Stdout io.Writer
-	Stderr io.Writer
+	Ops *ops.Ops
+	// read only when a command is given - for its IDs
+	Stdin io.Reader
+	// aligned, truncated and colored only when it's a terminal
+	Stdout  io.Writer
+	Stderr  io.Writer
+	NoColor bool
 }
 
 type Commands struct {
-	Jobs JobsCmd `cmd:"" help:"Find and inspect jobs."`
+	Jobs   JobsCmd   `cmd:"" help:"Find, inspect, retry and cancel jobs."`
+	Queues QueuesCmd `cmd:"" help:"List, pause and resume queues."`
+	Counts CountsCmd `cmd:"" help:"Count jobs by state, queue and kind, with the most common recent errors."`
 }
 
 func Run(ctx context.Context, parsed *kong.Context, env *Env) error {
@@ -32,13 +39,27 @@ func Run(ctx context.Context, parsed *kong.Context, env *Env) error {
 	return parsed.Run(env)
 }
 
+type usageError struct{ error }
+
+func (e usageError) Unwrap() error { return e.error }
+
+type partialError struct{ error }
+
+func (e partialError) Unwrap() error { return e.error }
+
 func ExitCode(err error) int {
-	var parseErr *kong.ParseError
+	var (
+		parseErr *kong.ParseError
+		usage    usageError
+		partial  partialError
+	)
 	switch {
 	case err == nil:
 		return ExitOK
-	case errors.As(err, &parseErr):
+	case errors.As(err, &parseErr), errors.As(err, &usage):
 		return ExitUsage
+	case errors.As(err, &partial):
+		return ExitPartial
 	default:
 		return ExitFailure
 	}

@@ -28,6 +28,10 @@ func (f FilterFlags) Filter() ops.Filter {
 	return ops.Filter{States: states, Kinds: f.Kind, Queues: f.Queue, Error: string(f.Error)}
 }
 
+func (f FilterFlags) Empty() bool {
+	return !f.Failed && len(f.State) == 0 && len(f.Kind) == 0 && len(f.Queue) == 0 && f.Error == ""
+}
+
 // these reject empty values, so an unset shell variable can't widen a filter
 type (
 	States []rivertype.JobState
