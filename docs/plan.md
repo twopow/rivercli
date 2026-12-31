@@ -52,7 +52,7 @@ the same with `--yes` requeues exactly the matches, `jobs list --ids ... | jobs
 retry -` works, `--json` output parses, piped output has no escape codes, and the
 example passes without importing `internal/`.
 
-### 3. Terminal UI: jobs
+### 3. Terminal UI: jobs (done)
 
 Depends on 2 for `FilterFlags` and the embedding shape.
 
@@ -92,7 +92,10 @@ Scope:
 - Dashboard as the opening screen, from `ops.Overview`; opening an error, queue or
   kind goes to the job list with that filter. Starting with a filter skips it.
 - Pause and resume a queue from the dashboard.
-- Settings inside the app: theme and refresh rate, applied live and remembered.
+- Settings inside the app: theme and refresh rate, applied live and remembered. The
+  model reads `theme` and `refresh` on every use. After changing the theme, call
+  `jobDetail.layout`, which keeps styled lines; after changing the rate, call `reload`.
+  `uicmd.UI.Refresh` is nil unless given, so a flag can win over a saved setting.
 - The library stores settings only through an interface the host passes in, for
   example `ui.SettingsStore` with `Load` and `Save`; without one they last for the
   session. `ui` offers a file-backed store that takes an explicit path. The
@@ -118,7 +121,9 @@ holds things no signature mentions.
 
 **Library rules.** No reading env vars, no output except to the writers given, no
 changing the process environment, no exiting. Only `cmd/rivercli` does those. So no
-`env:` tags on flags in `commands`.
+`env:` tags on flags in `commands` or `ui/uicmd`. The UI gets the terminal's variables
+through `Env.Environ`, and leaves signals to the host's context. One exception isn't
+ours: if the UI panics, Bubble Tea restores the terminal and prints the trace to stderr.
 
 **Embedding commands.** A host embeds `commands.Commands` in its own kong struct,
 parses, opens its database, then calls `commands.Run(ctx, parsed, &commands.Env{...})`
@@ -131,6 +136,12 @@ River asks for. Go picks the highest version required, so newer floors would for
 host's binary up to them. `go get` and `go mod tidy` never lower a version once it's in
 the file, so check `go.mod` after adding a dependency. `just test-latest-river` covers
 the other end.
+
+**Bubble Tea is held at v2.0.9 and Lip Gloss at v2.0.5**, short of the newest. Bubble Tea
+v2.0.10 and later ask for Go 1.26, which would raise the floor for every host. v2.0.9
+asks for `x/sys` v0.46.0, so that one rose from v0.42.0; staying lower means v2.0.2.
+Hosts that import only `ops` or `commands` compile neither. Bubbles isn't used: its text
+input runs clipboard programs and looks for them when it's imported.
 
 **Empty filter values are usage errors**, down to one element of a list, so an unset
 shell variable can't widen a filter. `commands.FilterFlags` enforces it through its flag
@@ -202,6 +213,29 @@ found. An error that stops a change early is 1, even when part of it was committ
 
 **The example's module path** is `example.com/acme`, outside this repo's path, so the
 compiler stops it from importing `internal/`.
+
+**UI pages are what fits on screen**, so "select this page" never picks a job that isn't
+visible. A page after the first is anchored to the ID above it, and new jobs only shift
+the first. Resizing changes the page size.
+
+**UI loads.** One at a time, each with a number, and only the newest one's answer is used.
+The next refresh is timed from the end of the last, so a slow query can't pile up.
+
+**Searching in the UI** with `/` starts with retryable and discarded ticked when the
+filter has no error or states yet, because a completed job keeps its old errors and
+requeueing it would run it again. It's visible in the form and can be unticked. A new
+search clears the selection, so jobs no longer shown can't be requeued by surprise.
+
+**Confirming in the UI** takes `y` and nothing else, and only once the breakdown is on
+screen. Jobs it says will be left alone aren't sent. Pressing `r` or `c` while everything
+that matches is still being selected waits for that, then asks. Jobs that failed, or that
+an early stop didn't reach, stay selected for another try.
+
+**Quitting during a change** is ctrl+c only. It finishes the current batch of 100, then
+exits 1 and says how many jobs were done.
+
+**Text in the UI** also loses variation selectors, joiners and skin tones, and flags
+become letters, since terminals disagree on their width. That's the UI only.
 
 ## Assumptions
 

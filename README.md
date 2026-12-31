@@ -10,8 +10,9 @@
 It is a Go library first. The standalone binary is a thin wrapper over the same
 public packages a host application can import.
 
-> Early development. The commands work; the terminal UI doesn't exist yet. See
-> [docs/plan.md](docs/plan.md) for what comes next.
+> Early development. The commands and the job list in the terminal UI work; its
+> dashboard and settings don't exist yet. See [docs/plan.md](docs/plan.md) for what
+> comes next.
 
 ## Run it
 
@@ -22,6 +23,7 @@ export RIVER_SCHEMA=queue    # only if River isn't on the search path
 rivercli jobs list --failed --error '401 Unauthorized'
 rivercli jobs retry --failed --error '401 Unauthorized'         # dry run
 rivercli jobs retry --failed --error '401 Unauthorized' --yes
+rivercli ui --failed --error '401 Unauthorized'                 # look first
 ```
 
 | Command | |
@@ -31,6 +33,7 @@ rivercli jobs retry --failed --error '401 Unauthorized' --yes
 | `jobs retry`, `jobs cancel` | By ID, by filter, or `-` for IDs on stdin |
 | `queues list`, `queues pause`, `queues resume` | Pause and resume take a name or `--all` |
 | `counts` | Jobs by state, queue and kind, common recent errors, oldest waiting job |
+| `ui` | Do the same to jobs in a terminal UI |
 
 The filters are `--state`, `--failed` (retryable and discarded), `--kind`, `--queue`
 and `--error`, which searches the latest error. An empty value is an error, so an
@@ -52,6 +55,25 @@ A job that completes between the two commands runs again. A filter with `--yes`
 doesn't have that gap: it leaves alone any job whose state changed after it matched.
 Empty stdin changes nothing and succeeds, so use `set -o pipefail` to notice when
 `list` itself fails.
+
+### Terminal UI
+
+`rivercli ui` takes the same filters, and `--refresh` to change how often it updates.
+To requeue everything that failed with an expired token: `/`, type `401 Unauthorized`,
+enter, `A`, `r`, `y`.
+
+| Key | |
+| --- | --- |
+| `/`, `f`, `x` | Search errors, filter by state, kind or queue, clear the filters |
+| `space`, `a`, `A`, `u` | Select a job, the page, everything that matches, nothing |
+| `r`, `c` | Requeue or cancel the selection, or the current job |
+| `enter`, `esc` | Open a job, go back |
+| `e` | Show the search as a command, to copy into a script |
+| `?`, `q` | Every key, quit |
+
+`/` ticks the failed states for you, since completed jobs keep their old errors.
+Before anything changes, you see how many jobs are in each state and what will happen to
+them. The selection follows job IDs, so it stays put as new jobs arrive.
 
 ### Output
 
@@ -89,13 +111,15 @@ type cli struct {
 	Config string `default:"config.json"`
 
 	commands.Commands
+	UI uicmd.UI `cmd:"" help:"Manage jobs in a terminal UI."` // optional
 }
 
 err := commands.Run(ctx, parsed, &commands.Env{
-	Ops:    ops.New(pool, client),
-	Stdin:  os.Stdin,
-	Stdout: os.Stdout,
-	Stderr: os.Stderr,
+	Ops:     ops.New(pool, client),
+	Stdin:   os.Stdin,
+	Stdout:  os.Stdout,
+	Stderr:  os.Stderr,
+	Environ: os.Environ(), // only for the UI
 })
 os.Exit(commands.ExitCode(err))
 ```
@@ -103,6 +127,10 @@ os.Exit(commands.ExitCode(err))
 The library never reads env vars, exits, or writes anywhere else.
 [examples/embed](examples/embed) is a complete host application in a module of its
 own, with its own config file and schema.
+
+`ui/uicmd` is a package of its own, so a host that leaves it out doesn't compile the
+UI. With it, don't let the River client log to the terminal while the UI is open. To
+start the UI without kong, call `ui.Run`.
 
 ## Use the operations
 
