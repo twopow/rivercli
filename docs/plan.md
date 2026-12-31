@@ -230,10 +230,11 @@ requeueing it would run it again. It's visible in the form and can be unticked. 
 search clears the selection, so jobs no longer shown can't be requeued by surprise.
 
 **Confirming in the UI** takes `y` and nothing else, and only once the breakdown is on
-screen. Jobs it says will be left alone aren't sent, and are unselected. Pressing `r` or `c` while everything
-that matches is still being selected waits for that, then asks. A job is
-unselected once it's handled, so ones that failed or weren't reached stay selected for
-another try, unless the user has unselected them meanwhile. Nothing is ever reselected.
+screen. Jobs it says will be left alone aren't sent, and are unselected. Pressing `r` or
+`c` while everything that matches is still being selected waits for that, then asks. A
+job is unselected once it's handled, so ones that failed or weren't reached stay
+selected for another try, unless the user has unselected them meanwhile. Nothing is ever
+reselected.
 
 **Quitting during a change** is ctrl+c only. It finishes the current batch of 100, then
 exits 1 and says how many jobs were done, with the first failure and any error.
