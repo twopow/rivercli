@@ -77,6 +77,9 @@ func TestJobsListReadsEveryPage(t *testing.T) {
 		_, stdout, _ = runCLI(t, "jobs", "list", "--ids", "--limit", limit)
 		require.Equal(t, ids.String(), stdout, limit)
 	}
+	_, stdout, _ = runCLI(t, "jobs", "list", "--ids", "--limit", "1200")
+	require.Equal(t, 1200, strings.Count(stdout, "\n"))
+	require.True(t, strings.HasPrefix(ids.String(), stdout), "the newest ones")
 	_, stdout, _ = runCLI(t, "jobs", "list", "--limit", "1200")
 	require.Equal(t, 1200, strings.Count(stdout, "\n"))
 }
