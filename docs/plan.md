@@ -181,7 +181,8 @@ Notes about single jobs go to stderr. There is no `--json` for changes.
 **Terminal output.** `commands` checks for itself whether `Env.Stdout` is a terminal, and
 only then adds headers, color, alignment and truncation. `Env.NoColor` turns color off;
 reading `NO_COLOR` is up to the binary. `counts` prints a table in a terminal and one
-number per line otherwise.
+number per line otherwise. The table has the failed states first and sums what doesn't fit
+as `other`, like the dashboard, so nothing goes missing at 80 columns.
 
 **Schema.** Always from `Client.Schema()`, for our own SQL too. Empty means the
 connection's search path. The standalone command picks what to give its client:

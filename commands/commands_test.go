@@ -9,12 +9,14 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alecthomas/kong"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 
+	"github.com/twopow/rivercli/internal/jobtext"
 	"github.com/twopow/rivercli/internal/pgtest"
 	"github.com/twopow/rivercli/internal/text"
 	"github.com/twopow/rivercli/ops"
@@ -50,6 +52,60 @@ func TestColor(t *testing.T) {
 	require.NotContains(t, render(false), "\x1b")
 	require.Contains(t, render(true), "\x1b[31mdiscarded\x1b[0m  x")
 	require.Equal(t, render(false), regexp.MustCompile("\x1b\\[[0-9]+m").ReplaceAllString(render(true), ""))
+}
+
+func TestCountsAddUpInANarrowTerminal(t *testing.T) {
+	require.ElementsMatch(t, rivertype.JobStates(), jobtext.States)
+	all, one := ops.StateCounts{}, ops.StateCounts{}
+	for i, state := range jobtext.States {
+		all[state], one[state] = int64(1234*(i+1)), int64(i+1)
+	}
+	paused := time.Now()
+	overview := &ops.Overview{
+		States: all,
+		Queues: []ops.QueueCounts{{Name: "default", States: one}, {Name: strings.Repeat("q", 50), PausedAt: &paused, States: one}},
+		Kinds:  []ops.KindCounts{{Kind: "send_weekly_digest", States: one}, {Kind: "a\x1b[2Jb", States: all}},
+	}
+	for width := range 201 {
+		var b bytes.Buffer
+		require.NoError(t, showCounts(output{w: &b, terminal: true, width: width}, overview))
+		if width > 0 && width < 20 {
+			continue
+		}
+		tables := strings.Split(strings.TrimSpace(b.String()), "\n\n")
+		require.Len(t, tables, 2)
+		require.Contains(t, tables[0], " (paused) ")
+		for _, table := range tables {
+			lines := strings.Split(table, "\n")
+			columns := strings.Fields(lines[0])[1:]
+			all := len(columns) == 1+len(rivertype.JobStates())
+			require.Equal(t, "total", columns[0])
+			require.Equal(t, !all && len(columns) > 1, slices.Contains(columns, "other"), lines[0])
+			if width == 0 || width == 200 {
+				require.True(t, all, lines[0])
+			}
+			if width >= 80 {
+				require.Equal(t, []string{"retryable", "discarded"}, columns[1:3])
+			}
+			for _, line := range lines[1:] {
+				if width > 0 {
+					require.LessOrEqual(t, text.Width(line), width)
+				}
+				fields := strings.Fields(line)
+				var total, sum int
+				for i, field := range fields[len(fields)-len(columns):] {
+					n, err := strconv.Atoi(field)
+					require.NoError(t, err, line)
+					if i == 0 {
+						total = n
+					} else {
+						sum += n
+					}
+				}
+				require.True(t, len(columns) == 1 || total == sum, line)
+			}
+		}
+	}
 }
 
 type writes []string

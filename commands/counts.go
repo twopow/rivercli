@@ -1,13 +1,16 @@
 package commands
 
 import (
+	"cmp"
 	"context"
 	"io"
+	"math"
 	"strconv"
 
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/twopow/rivercli/internal/jobtext"
+	"github.com/twopow/rivercli/internal/text"
 	"github.com/twopow/rivercli/ops"
 )
 
@@ -66,40 +69,56 @@ func writeCounts(out output, overview *ops.Overview) error {
 	return (&table{out: out}).write(rows)
 }
 
-func showCounts(out output, overview *ops.Overview) error {
-	var states []rivertype.JobState
-	for _, state := range rivertype.JobStates() {
-		if overview.States[state] > 0 {
-			states = append(states, state)
-		}
-	}
-	breakdown := func(name cell, counts ops.StateCounts) []cell {
-		row := []cell{name, plain(formatCount(counts.Total()))}
-		for _, state := range states {
-			row = append(row, plain(formatCount(counts[state])))
-		}
-		return row
-	}
-	header := func(name string) []string {
-		names := []string{name, "total"}
-		for _, state := range states {
-			names = append(names, string(state))
-		}
-		return names
-	}
+type countRow struct {
+	name cell
+	// after the name, however little of that fits
+	mark   string
+	states ops.StateCounts
+}
 
-	queues := [][]cell{breakdown(cell{"every queue", bold}, overview.States)}
-	for _, queue := range overview.Queues {
-		name := plain(queue.Name)
-		if queue.PausedAt != nil {
-			name = cell{queue.Name + " (paused)", "33"}
+func countSection(out output, name string, counts []countRow, all ops.StateCounts) section {
+	widest := len(name)
+	for i, row := range counts {
+		counts[i].name.text = text.Line(row.name.text)
+		widest = max(widest, text.Width(counts[i].name.text+row.mark))
+	}
+	width := cmp.Or(out.width, math.MaxInt32)
+	nameWidth, columns := jobtext.CountColumns(all, min(widest, maxColumnWidth), width, formatCount)
+
+	s := section{header: []string{name}}
+	for _, c := range columns {
+		s.header = append(s.header, c.Name)
+	}
+	for _, row := range counts {
+		label := text.Truncate(row.name.text, nameWidth-text.Width(row.mark)) + row.mark
+		cells := []cell{{label, row.name.color}}
+		for _, c := range columns {
+			cells = append(cells, plain(formatCount(c.Sum(row.states))))
 		}
-		queues = append(queues, breakdown(name, queue.States))
+		s.rows = append(s.rows, cells)
 	}
-	var kinds, topErrors, oldest [][]cell
+	return s
+}
+
+type section struct {
+	header []string
+	rows   [][]cell
+}
+
+func showCounts(out output, overview *ops.Overview) error {
+	queues := []countRow{{name: cell{"every queue", bold}, states: overview.States}}
+	for _, queue := range overview.Queues {
+		row := countRow{name: plain(queue.Name), states: queue.States}
+		if queue.PausedAt != nil {
+			row.name.color, row.mark = "33", jobtext.PausedMark
+		}
+		queues = append(queues, row)
+	}
+	var kinds []countRow
 	for _, kind := range overview.Kinds {
-		kinds = append(kinds, breakdown(plain(kind.Kind), kind.States))
+		kinds = append(kinds, countRow{name: plain(kind.Kind), states: kind.States})
 	}
+	var topErrors, oldest [][]cell
 	for _, top := range overview.TopErrors {
 		topErrors = append(topErrors, []cell{plain(formatCount(top.Count)), plain(jobtext.Time(top.LatestAt)), plain(top.Error)})
 	}
@@ -109,12 +128,9 @@ func showCounts(out output, overview *ops.Overview) error {
 	}
 
 	first := true
-	for _, section := range []struct {
-		header []string
-		rows   [][]cell
-	}{
-		{header("QUEUE"), queues},
-		{header("KIND"), kinds},
+	for _, section := range []section{
+		countSection(out, "QUEUE", queues, overview.States),
+		countSection(out, "KIND", kinds, overview.States),
 		{[]string{"FAILED", "LATEST", "ERROR, LAST 24 HOURS"}, topErrors},
 		{[]string{"OLDEST WAITING", "OVERDUE", "KIND", "QUEUE"}, oldest},
 	} {

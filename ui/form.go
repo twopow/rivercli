@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/twopow/rivercli/internal/jobtext"
 	"github.com/twopow/rivercli/ops"
 )
 
@@ -19,13 +20,6 @@ const (
 	fieldQueues
 	fieldCount
 )
-
-var formStates = []rivertype.JobState{
-	rivertype.JobStateRetryable, rivertype.JobStateDiscarded,
-	rivertype.JobStateAvailable, rivertype.JobStateScheduled,
-	rivertype.JobStatePending, rivertype.JobStateRunning,
-	rivertype.JobStateCompleted, rivertype.JobStateCancelled,
-}
 
 type searchForm struct {
 	scroller
@@ -71,7 +65,7 @@ func (p *searchForm) filter() ops.Filter {
 	if value := p.errors.String(); strings.TrimSpace(value) != "" {
 		f.Error = value
 	}
-	for _, state := range formStates {
+	for _, state := range jobtext.States {
 		if p.states[state] {
 			f.States = append(f.States, state)
 		}
@@ -120,11 +114,11 @@ func (p *searchForm) press(m *model, msg tea.KeyPressMsg) tea.Cmd {
 	}
 	switch key {
 	case "left", "h":
-		p.state = (p.state + len(formStates) - 1) % len(formStates)
+		p.state = (p.state + len(jobtext.States) - 1) % len(jobtext.States)
 	case "right", "l":
-		p.state = (p.state + 1) % len(formStates)
+		p.state = (p.state + 1) % len(jobtext.States)
 	case "space":
-		state := formStates[p.state]
+		state := jobtext.States[p.state]
 		p.states[state] = !p.states[state]
 	case "f":
 		clear(p.states)
@@ -158,7 +152,7 @@ func (p *searchForm) view(m *model, width int) popupView {
 	view.lines = append(view.lines, label(fieldError, "Error")+p.errors.view(t, room, p.focus == fieldError))
 
 	perRow := max(min(room/(stateCell+1), 4), 1)
-	for row := range slices.Chunk(formStates, perRow) {
+	for row := range slices.Chunk(jobtext.States, perRow) {
 		name := ""
 		if len(view.lines) == 1 {
 			name = "State"
@@ -173,7 +167,7 @@ func (p *searchForm) view(m *model, width int) popupView {
 				box = "[x] "
 			}
 			cell := pad(box+string(state), stateCell)
-			if p.focus == fieldStates && formStates[p.state] == state {
+			if p.focus == fieldStates && jobtext.States[p.state] == state {
 				view.focus = len(view.lines)
 				cell = t.cursor.Render(cell)
 			}

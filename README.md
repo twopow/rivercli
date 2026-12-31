@@ -152,8 +152,8 @@ to go back to the defaults.
 ### Output
 
 Data goes to stdout and everything else to stderr. In a terminal, output is aligned,
-colored and cut to fit; `NO_COLOR` turns color off. Anywhere else it's tab-separated,
-with no header and nothing cut:
+colored and cut to fit; `NO_COLOR` turns color off. `counts` sums the states that don't fit
+as `other`. Anywhere else it's tab-separated, with no header and nothing cut:
 
 | Command | Columns |
 | --- | --- |

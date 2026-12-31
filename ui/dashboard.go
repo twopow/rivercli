@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/twopow/rivercli/internal/jobtext"
 	"github.com/twopow/rivercli/ops"
 )
 
@@ -302,7 +303,7 @@ func (m *model) stateRows(states ops.StateCounts) []dashRow {
 		return dashCell{key: "state " + name, plain: plain, styled: style(plain), open: open}
 	}
 	cells := []dashCell{cell("total", total, m.theme.title.Render, ops.Filter{})}
-	for _, state := range formStates {
+	for _, state := range jobtext.States {
 		style := m.theme.states[state]
 		if states[state] == 0 {
 			style = m.theme.dim
@@ -334,77 +335,39 @@ type countRow struct {
 	cell   dashCell
 }
 
-const pausedMark = " (paused)"
-
 func (r countRow) label(width int) string {
 	if r.cell.queue == nil || r.cell.queue.PausedAt == nil {
 		return pad(clean(r.name), width)
 	}
-	name := ansi.Truncate(clean(r.name), width-len(pausedMark), "…")
-	return pad(name+pausedMark, width)
+	name := ansi.Truncate(clean(r.name), width-len(jobtext.PausedMark), "…")
+	return pad(name+jobtext.PausedMark, width)
 }
 
-type countColumn struct {
-	name  string
-	width int
-	style func(ops.StateCounts) func(...string) string
-	value func(ops.StateCounts) int64
+func (m *model) countStyle(column jobtext.CountColumn, counts ops.StateCounts) func(...string) string {
+	switch {
+	case column.Sum(counts) == 0:
+		return m.theme.dim.Render
+	case len(column.States) == 1:
+		return m.theme.states[column.States[0]].Render
+	default:
+		return m.theme.title.UnsetBold().Render
+	}
 }
 
 func (m *model) countTable(name string, rows []countRow, all ops.StateCounts) (string, []dashRow) {
-	column := func(name string, states ...rivertype.JobState) countColumn {
-		value := func(counts ops.StateCounts) (sum int64) {
-			for _, state := range states {
-				sum += counts[state]
-			}
-			return sum
-		}
-		return countColumn{name: name, width: max(len(name), len(number(value(all)))), value: value,
-			style: func(counts ops.StateCounts) func(...string) string {
-				if value(counts) == 0 {
-					return m.theme.dim.Render
-				}
-				if len(states) == 1 {
-					return m.theme.states[states[0]].Render
-				}
-				return m.theme.title.UnsetBold().Render
-			}}
-	}
-	used := slices.DeleteFunc(slices.Clone(formStates), func(state rivertype.JobState) bool { return all[state] == 0 })
-	widest := 0
+	widest := len(name)
 	for _, row := range rows {
 		width := ansi.StringWidth(clean(row.name))
 		if row.cell.queue != nil && row.cell.queue.PausedAt != nil {
-			width += len(pausedMark)
+			width += len(jobtext.PausedMark)
 		}
-		widest = max(widest, width, len(name))
+		widest = max(widest, width)
 	}
-	nameWidth := min(widest, max(m.width/3, 12))
-
-	// what doesn't fit is summed, so a row still adds up
-	var columns []countColumn
-	room := 0
-	for shown := len(used); ; shown-- {
-		columns = []countColumn{column("total", rivertype.JobStates()...)}
-		for _, state := range used[:shown] {
-			columns = append(columns, column(string(state), state))
-		}
-		if shown > 0 && shown < len(used) {
-			columns = append(columns, column("other", used[shown:]...))
-		}
-		room = m.width - 2 - nameWidth
-		for _, c := range columns {
-			room -= c.width + 2
-		}
-		if room >= 0 || shown == 0 {
-			break
-		}
-	}
-	nameWidth = min(widest, nameWidth+max(room, 0))
+	nameWidth, columns := jobtext.CountColumns(all, widest, m.width-2, number[int64])
 
 	header := "  " + pad(name, nameWidth)
 	for _, c := range columns {
-		header += "  " + padLeft(c.name, c.width)
+		header += "  " + padLeft(c.Name, c.Width)
 	}
 	var body []dashRow
 	for _, row := range rows {
@@ -415,9 +378,9 @@ func (m *model) countTable(name string, rows []countRow, all ops.StateCounts) (s
 			cell.styled = m.theme.warn.Render(cell.plain)
 		}
 		for _, c := range columns {
-			value := "  " + padLeft(number(c.value(row.states)), c.width)
+			value := "  " + padLeft(number(c.Sum(row.states)), c.Width)
 			cell.plain += value
-			cell.styled += c.style(row.states)(value)
+			cell.styled += m.countStyle(c, row.states)(value)
 		}
 		body = append(body, dashRow{cells: []dashCell{cell}})
 	}
