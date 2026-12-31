@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime/debug"
 	"syscall"
 
@@ -18,6 +19,7 @@ import (
 
 	"github.com/twopow/rivercli/commands"
 	"github.com/twopow/rivercli/ops"
+	"github.com/twopow/rivercli/ui"
 	"github.com/twopow/rivercli/ui/uicmd"
 )
 
@@ -82,6 +84,10 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	})
 	if err != nil {
 		return err
+	}
+	// without a home directory, settings last until the UI closes
+	if dir, err := os.UserConfigDir(); err == nil {
+		app.UI.Settings = ui.FileSettings(filepath.Join(dir, "rivercli", "settings.json"))
 	}
 	return commands.Run(ctx, parsed, &commands.Env{
 		Ops:     ops.New(pool, client),
