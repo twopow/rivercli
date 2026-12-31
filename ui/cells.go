@@ -73,7 +73,8 @@ const disputed = "\u261d\u26f9\u270c\u270d\u3164\U0001f3cb\U0001f3cc\U0001f574\U
 
 func agrees(cluster string) bool {
 	runes := []rune(cluster)
-	if len(runes) == 1 && unicode.IsControl(runes[0]) {
+	// on its own, or cr lf
+	if unicode.IsControl(runes[0]) {
 		return true
 	}
 	width := text.Width(cluster)
@@ -81,6 +82,10 @@ func agrees(cluster string) bool {
 }
 
 func rewrite(cluster string, attempt int) string {
+	// ? always agrees, so this always ends
+	if attempt > 1 {
+		return "?"
+	}
 	return strings.Map(func(r rune) rune {
 		switch {
 		case unicode.IsMark(r):

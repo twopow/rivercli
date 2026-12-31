@@ -3,7 +3,9 @@ package ui
 import (
 	"math/rand/v2"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -63,6 +65,40 @@ func TestPlainWidths(t *testing.T) {
 	}
 }
 
+func TestPlainEnds(t *testing.T) {
+	values := []string{"é boom\r\nmore", "a\r\né", "é\r\r\n", "👍\r\u200d\n", "é\n\r\u0301\n", "\u0085é\x1b\u0301"}
+	alphabet := append([]rune("a1#*?é한👍⚠\r\r\r\n\n\n\t\x00\x1b\x7f\u0085\u2028\u200d\ufe0f\u0301\u20e3\u3099\u0600\U0001f3fd\U0001f1fa"),
+		[]rune(strings.Join(scripts, ""))...)
+	random := rand.New(rand.NewPCG(3, 4)) //nolint:gosec // repeatable
+	for range 20_000 {
+		mixed := make([]rune, 1+random.IntN(8))
+		for i := range mixed {
+			// mostly the odd ones at the front
+			mixed[i] = alphabet[random.IntN(max(random.IntN(len(alphabet)), 1))]
+		}
+		values = append(values, string(mixed))
+	}
+	done := make(chan struct{})
+	var current atomic.Value
+	go func() {
+		defer close(done)
+		for _, value := range values {
+			current.Store(value)
+			shellQuote(value)
+			for part := range strings.FieldsFuncSeq(plain(value), unicode.IsControl) {
+				if ansi.StringWidth(part) != ansi.StringWidthWc(part) {
+					t.Errorf("%q from %q", part, value)
+				}
+			}
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("%q never ends", current.Load())
+	}
+}
+
 func TestPlainKeepsWhatItCan(t *testing.T) {
 	for from, want := range map[string]string{
 		"plain [red]": "plain [red]",
@@ -73,6 +109,7 @@ func TestPlainKeepsWhatItCan(t *testing.T) {
 		"العَرَبِيَّة":       "العَرَبِيَّة",
 		"✌ \u3164":           "? ?",
 		"日本語\n\tnext":        "日本語\n\tnext",
+		"é boom\r\nmore":     "é boom\r\nmore",
 	} {
 		require.Equal(t, want, plain(from))
 	}
