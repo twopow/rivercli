@@ -7,6 +7,7 @@ import (
 
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/twopow/rivercli/internal/jobtext"
 	"github.com/twopow/rivercli/ops"
 )
 
@@ -57,10 +58,10 @@ func writeCounts(out output, overview *ops.Overview) error {
 		breakdown("kind", kind.Kind, kind.States)
 	}
 	for _, top := range overview.TopErrors {
-		add("error", formatCount(top.Count), formatTime(top.LatestAt), top.Error)
+		add("error", formatCount(top.Count), jobtext.Time(top.LatestAt), top.Error)
 	}
 	if job := overview.OldestWaiting; job != nil {
-		add("oldest_waiting", strconv.FormatInt(job.ID, 10), formatTime(job.Since), job.Kind, job.Queue)
+		add("oldest_waiting", strconv.FormatInt(job.ID, 10), jobtext.Time(job.Since), job.Kind, job.Queue)
 	}
 	return (&table{out: out}).write(rows)
 }
@@ -100,7 +101,7 @@ func showCounts(out output, overview *ops.Overview) error {
 		kinds = append(kinds, breakdown(plain(kind.Kind), kind.States))
 	}
 	for _, top := range overview.TopErrors {
-		topErrors = append(topErrors, []cell{plain(formatCount(top.Count)), plain(formatTime(top.LatestAt)), plain(top.Error)})
+		topErrors = append(topErrors, []cell{plain(formatCount(top.Count)), plain(jobtext.Time(top.LatestAt)), plain(top.Error)})
 	}
 	if job := overview.OldestWaiting; job != nil {
 		age := overview.At.Sub(job.Since).Truncate(1e9).String()

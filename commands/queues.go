@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/twopow/rivercli/internal/jobtext"
 	"github.com/twopow/rivercli/ops"
 )
 
@@ -40,7 +41,7 @@ func (c *QueuesListCmd) Run(ctx context.Context, env *Env) error {
 			status = cell{"paused", "33"}
 		}
 		rows[i] = []cell{
-			plain(queue.Name), status, plain(formatOptionalTime(queue.PausedAt)), plain(formatTime(queue.UpdatedAt)),
+			plain(queue.Name), status, plain(jobtext.OptionalTime(queue.PausedAt)), plain(jobtext.Time(queue.UpdatedAt)),
 		}
 	}
 	table := &table{out: newOutput(env), header: []string{"QUEUE", "STATUS", "PAUSED", "UPDATED"}}

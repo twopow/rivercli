@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"io"
 	"strings"
-	"time"
 
 	"github.com/riverqueue/river/rivertype"
 	"golang.org/x/term"
@@ -129,13 +128,4 @@ func (t *table) align(b *bytes.Buffer, row []cell) {
 		}
 		pending += t.widths[i] - text.Width(value) + gap
 	}
-}
-
-func formatTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }
-
-func formatOptionalTime(t *time.Time) string {
-	if t == nil {
-		return "-"
-	}
-	return formatTime(*t)
 }

@@ -3,8 +3,6 @@ package commands
 import (
 	"bytes"
 	"context"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +11,7 @@ import (
 
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/twopow/rivercli/internal/jobtext"
 	"github.com/twopow/rivercli/internal/text"
 	"github.com/twopow/rivercli/ops"
 )
@@ -114,18 +113,10 @@ func writeIDs(w io.Writer, jobs []*rivertype.JobRow) error {
 }
 
 func jobRow(job *rivertype.JobRow) []cell {
-	latest := ""
-	if n := len(job.Errors); n > 0 {
-		latest = job.Errors[n-1].Error
-	}
 	return []cell{
 		plain(strconv.FormatInt(job.ID, 10)), stateCell(job.State), plain(job.Kind), plain(job.Queue),
-		plain(attempts(job)), plain(formatTime(job.CreatedAt)), plain(latest),
+		plain(jobtext.Attempts(job)), plain(jobtext.Time(job.CreatedAt)), plain(jobtext.LatestError(job)),
 	}
-}
-
-func attempts(job *rivertype.JobRow) string {
-	return fmt.Sprintf("%d/%d", job.Attempt, job.MaxAttempts)
 }
 
 type JobsShowCmd struct {
@@ -155,57 +146,27 @@ func (c *JobsShowCmd) Run(ctx context.Context, env *Env) error {
 }
 
 func showJob(out output, job *rivertype.JobRow) error {
-	uniqueStates := make([]string, len(job.UniqueStates))
-	for i, state := range job.UniqueStates {
-		uniqueStates[i] = string(state)
-	}
 	var b bytes.Buffer
-	for _, field := range []struct {
-		name  string
-		value cell
-	}{
-		{"ID", plain(strconv.FormatInt(job.ID, 10))},
-		{"State", stateCell(job.State)},
-		{"Kind", plain(job.Kind)},
-		{"Queue", plain(job.Queue)},
-		{"Priority", plain(strconv.Itoa(job.Priority))},
-		{"Attempt", plain(attempts(job))},
-		{"Created", plain(formatTime(job.CreatedAt))},
-		{"Scheduled", plain(formatTime(job.ScheduledAt))},
-		{"Attempted", plain(formatOptionalTime(job.AttemptedAt))},
-		{"Finalized", plain(formatOptionalTime(job.FinalizedAt))},
-		{"Attempted by", plain(strings.Join(job.AttemptedBy, ", "))},
-		{"Tags", plain(strings.Join(job.Tags, ", "))},
-		{"Unique key", plain(hex.EncodeToString(job.UniqueKey))},
-		{"Unique states", plain(strings.Join(uniqueStates, ", "))},
-	} {
-		value := text.Line(field.value.text)
-		if value == "" {
-			value = "-"
+	for _, field := range jobtext.Fields(job) {
+		color := ""
+		if field.Name == jobtext.StateField {
+			color = stateColors[job.State]
 		}
-		_, _ = fmt.Fprintf(&b, "%s%s\n", out.paint(fmt.Sprintf("%-15s", field.name+":"), bold), out.paint(value, field.value.color))
+		_, _ = fmt.Fprintf(&b, "%s%s\n", out.paint(fmt.Sprintf("%-15s", field.Name+":"), bold), out.paint(field.Value, color))
 	}
 	section := func(title, body string) {
 		_, _ = fmt.Fprintf(&b, "\n%s\n%s", out.paint(title+":", bold), indent(body, "  "))
 	}
-	section("Arguments", prettyJSON(job.EncodedArgs))
-	section("Metadata", prettyJSON(job.Metadata))
+	section("Arguments", jobtext.JSON(job.EncodedArgs))
+	section("Metadata", jobtext.JSON(job.Metadata))
 	for _, attempt := range job.Errors {
-		section(fmt.Sprintf("Error on attempt %d, %s", attempt.Attempt, formatTime(attempt.At)), attempt.Error)
+		section(jobtext.ErrorTitle(attempt), attempt.Error)
 		if attempt.Trace != "" {
 			b.WriteString("  Trace:\n" + indent(attempt.Trace, "    "))
 		}
 	}
 	_, err := out.w.Write(b.Bytes())
 	return err
-}
-
-func prettyJSON(encoded []byte) string {
-	var b bytes.Buffer
-	if err := json.Indent(&b, encoded, "", "  "); err != nil {
-		return string(encoded)
-	}
-	return string(escapeUnsafe(b.Bytes()))
 }
 
 // indented so a job's text can't pass for a field

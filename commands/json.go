@@ -4,13 +4,12 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"time"
 
 	"github.com/riverqueue/river/rivertype"
 
-	"github.com/twopow/rivercli/internal/text"
+	"github.com/twopow/rivercli/internal/jobtext"
 	"github.com/twopow/rivercli/ops"
 )
 
@@ -158,19 +157,6 @@ func writeJSON[T any](w io.Writer, values ...T) error {
 			return err
 		}
 	}
-	_, err := w.Write(escapeUnsafe(b.Bytes()))
+	_, err := w.Write(jobtext.EscapeJSON(b.Bytes()))
 	return err
-}
-
-// go leaves these raw inside strings, where a terminal would act on them
-func escapeUnsafe(encoded []byte) []byte {
-	var b bytes.Buffer
-	for _, r := range string(encoded) {
-		if r != '\n' && (text.Unsafe(r) || r == '\u2028' || r == '\u2029') {
-			_, _ = fmt.Fprintf(&b, `\u%04x`, r)
-			continue
-		}
-		b.WriteRune(r)
-	}
-	return b.Bytes()
 }
