@@ -1,0 +1,195 @@
+# Plan
+
+rivercli finds and manages River jobs from a script or a terminal UI, and embeds
+in a host application's own binary. The case to design for: a token expires, a
+pile of jobs fail with `401 Unauthorized`, and once it's fixed they are found by
+that error and requeued in one go.
+
+## Phases
+
+Each phase builds on the one before and ends with `just check` passing, a clean
+tree, the README matching what exists, and the binary exercised for real against
+a throwaway Postgres.
+
+### 1. Foundation (done)
+
+The `ops` package with its Postgres tests, tooling, and a thin slice through
+`commands` and `cmd/rivercli`: `jobs list`.
+
+### 2. Commands and embedding
+
+Scope:
+
+- `jobs list`: add `--json` (one object per line) and `--ids` (bare IDs). Align,
+  color and truncate only when stdout is a terminal; otherwise keep the current
+  tab-separated format. Honor `NO_COLOR` in the standalone command.
+- `jobs show ID`: every field, arguments, and every attempt's error and trace.
+  `--json` too.
+- `jobs retry` and `jobs cancel`, by ID arguments, by filter, or by IDs on stdin
+  when given `-`.
+- `queues list`, `queues pause NAME`, `queues resume NAME`, with `--all` for every
+  queue, and `counts`. All but pause and resume take `--json`.
+- `examples/embed`: a separate module, with a `replace` to the repo root, playing
+  a host application. Its own config source, its own command name, a non-default
+  schema, public packages only. `just check` builds it and tests it against
+  Postgres.
+
+Rules for changes:
+
+- By filter: a dry run that prints the count broken down by state and what would
+  happen to each (`ops.RetryOutcome`, `ops.CancelOutcome`), unless given `--yes`.
+  Completed jobs would run again, so the breakdown must make them visible.
+- By ID or stdin: runs at once. IDs and filters together are a usage error, and so
+  is neither. Empty stdin is success with nothing done, never "match everything".
+- No prompts. `--yes` counts only on the command line, never from env or config.
+- Exit 3 when some jobs failed or weren't found. Skipped jobs and jobs whose state
+  moved are reported on stderr but aren't failures.
+
+Accept when: `jobs retry --failed --error '401 Unauthorized'` changes nothing,
+the same with `--yes` requeues exactly the matches, `jobs list --ids ... | jobs
+retry -` works, `--json` output parses, piped output has no escape codes, and the
+example passes without importing `internal/`.
+
+### 3. Terminal UI: jobs
+
+Depends on 2 for `FilterFlags` and the embedding shape.
+
+Scope:
+
+- `ui` package on Bubble Tea v2 (`charm.land/bubbletea/v2`) over `ops`, started as
+  `ui.Run(ctx, ops, ui.Options{...})`. It takes its input, output, starting filter
+  and refresh interval as options.
+- The kong command is `ui/uicmd`, which embeds `commands.FilterFlags`. A host that
+  only wants `ops` or `commands` never compiles Bubble Tea. The standalone command
+  and the example both add it.
+- Job list with auto refresh, paging, error search and the other filters, and a job
+  detail view.
+- Selection keyed by job ID: space toggles, one key selects the page, another
+  selects everything that matches, using `ops.Match`.
+- Bulk requeue and cancel behind a confirmation showing the total and the breakdown
+  by state. Call `ops.Lookup` when it opens so the states are current, then pass
+  those refs to `ops.Retry`. Slice the refs to show progress.
+- Status messages survive a refresh. Refreshes never overlap, and a slow or stale
+  response never replaces a newer one.
+- Nice to have: a key that shows the equivalent command, shell-quoted.
+
+Start with a small list to prove the stack. Test the model by sending key messages,
+without a terminal, plus one end-to-end test on Postgres.
+
+Accept when: the 401 case takes one search, one select and one confirm; a selection
+survives new jobs shifting the rows; select-all goes past the loaded page; a closed
+popup leaves nothing behind in the rendered view.
+
+### 4. Dashboard, settings and themes
+
+Depends on 3.
+
+Scope:
+
+- Dashboard as the opening screen, from `ops.Overview`; opening an error, queue or
+  kind goes to the job list with that filter. Starting with a filter skips it.
+- Pause and resume a queue from the dashboard.
+- Settings inside the app: theme and refresh rate, applied live and remembered.
+- The library stores settings only through an interface the host passes in, for
+  example `ui.SettingsStore` with `Load` and `Save`; without one they last for the
+  session. `ui` offers a file-backed store that takes an explicit path. The
+  standalone command picks the path from `os.UserConfigDir`.
+- A light, a dark and a no-color theme at least.
+
+Accept when: dashboard numbers equal `rivercli counts`; both settings survive a
+restart; a missing, corrupt or unwritable settings file falls back to defaults with
+a visible message.
+
+## Deferred
+
+- Embedding in a real host application. It will be a nested module under the host's
+  `cmd/`, so UI dependencies stay out of the host's own `go.mod`, reading the host's
+  config and replacing its current job UI. `examples/embed` stands in until then.
+- Publishing: remote repository, CI running `just check`, releases, Homebrew.
+
+## Decisions
+
+**Layers.** `ops` has the operations. `commands` and `ui` each sit on top of it, and
+`cmd/rivercli` is a thin wrapper. Anything a host needs is public; `internal/` only
+holds things no signature mentions.
+
+**Library rules.** No reading env vars, no output except to the writers given, no
+changing the process environment, no exiting. Only `cmd/rivercli` does those. So no
+`env:` tags on flags in `commands`.
+
+**Embedding commands.** A host embeds `commands.Commands` in its own kong struct,
+parses, opens its database, then calls `commands.Run(ctx, parsed, &commands.Env{...})`
+and maps the error with `commands.ExitCode`. Parsing first means `--help` needs no
+database.
+
+**River version.** `go.mod` holds the oldest River supported, v0.42.0, where
+`Client.Schema()` arrived. Go picks the highest version required, so a newer floor
+would force every host's binary up to it. `just test-latest-river` covers the other
+end. Don't raise it casually.
+
+**Schema.** Always from `Client.Schema()`, for our own SQL too. Empty means the
+connection's search path.
+
+**Failed** means `retryable` and `discarded`.
+
+**Error search** is a case-insensitive substring of the latest attempt's error, with
+`%`, `_` and `\` taken literally. It has no index, so pair it with a state.
+
+**Changes work on `JobRef`s**, an ID and the state it was confirmed in. The row is
+locked and rechecked, and a job whose state has moved is reported and left alone, so
+one that completed after the confirmation doesn't run twice. An empty state accepts
+any, which is how explicit IDs work.
+
+**Bulk changes** run in chunks of 100, each its own transaction, using River's
+`JobRetryTx` and `JobCancelTx`. When a job breaks a chunk, such as a unique key
+conflict, the chunk is redone with a savepoint per job so only that one fails. Not
+all-or-nothing: rerunning finishes the rest.
+
+**Counts** come from `ops.Overview`, read in one snapshot, for both `counts` and the
+dashboard: by state, queue and kind, the most common errors among jobs still failed
+and attempted in the last 24 hours, grouped by first line, and the job that has been
+due the longest. That last one includes overdue `retryable` and `scheduled` jobs,
+which pile up when River's scheduler isn't running.
+
+**Listing** is newest first by ID and unlimited by default, so a pipe is never
+silently cut short.
+
+**Untrusted text.** Kinds, queues, arguments and errors are printed literally with
+control and bidirectional characters removed. `internal/text.Line` does it for one
+line; multi-line output needs a sibling that keeps newlines. JSON output
+keeps the full value, but must write those characters as `\u` escapes; Go's encoder
+leaves DEL, C1 and bidirectional ones raw.
+
+**Connection.** The standalone command takes `DATABASE_URL` or the libpq variables.
+There is no flag for it, since arguments show in the process list. The connection
+string is never printed, including in pgx's parse errors.
+
+**Exit codes.** 0 success, 1 failure, 2 bad usage, 3 partly done (from phase 2).
+
+## Assumptions
+
+- Postgres only, through pgx v5. River's SQLite support is out of scope.
+- Deleting jobs, editing them, and filtering by tag, priority or metadata aren't
+  asked for.
+- `ops.Overview` scans the whole jobs table. If that hurts on a large one, refresh the
+  dashboard less often than the list.
+
+## API gaps
+
+River has no bulk retry and no counting methods, so `ops` loops the first and has its
+own SQL for the second. Nothing is needed from a host beyond its pool and its client.
+
+## Conventions
+
+- Conventional Commits, straight to `main`. No attribution lines of any kind in commit
+  messages (no `Co-Authored-By`, no "Generated with").
+- No code comments by default. One that's really needed is a terse lowercase fragment.
+- The repo will be public. Keep out private details: other projects' internals, config,
+  local paths, issue text. Say "a host application".
+- No emoji in the UI that needs a variation selector; terminals disagree on the width.
+- Take ideas from [rivertui](https://github.com/almottier/rivertui) but copy no code: it
+  ships no license file.
+- `just` sets `GOWORK=off`. Do the same when running `go` directly if a parent folder has
+  a `go.work`.
+- Postgres tests use `internal/pgtest`, which gives each test its own migrated schema.
+  Never point them at a database you care about.
