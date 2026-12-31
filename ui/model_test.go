@@ -26,12 +26,15 @@ const (
 )
 
 type fakeSource struct {
-	jobs    []*rivertype.JobRow
-	err     error
-	fail    map[int64]error
-	stopAt  int
-	changed []ops.JobRef
-	lists   []ops.ListParams
+	overview  *ops.Overview
+	overviews int
+	switched  []string
+	jobs      []*rivertype.JobRow
+	err       error
+	fail      map[int64]error
+	stopAt    int
+	changed   []ops.JobRef
+	lists     []ops.ListParams
 }
 
 func (s *fakeSource) add(n int, state rivertype.JobState, message string) {
@@ -152,6 +155,27 @@ func (s *fakeSource) Cancel(_ context.Context, refs []ops.JobRef) ([]ops.JobResu
 	return s.change(refs, ops.CancelOutcome, rivertype.JobStateCancelled)
 }
 
+func (s *fakeSource) Overview(ctx context.Context, _ ops.OverviewParams) (*ops.Overview, error) {
+	s.overviews++
+	if err := cmpErr(ctx.Err(), s.err); err != nil {
+		return nil, err
+	}
+	if s.overview == nil {
+		return &ops.Overview{}, nil
+	}
+	return s.overview, nil
+}
+
+func (s *fakeSource) PauseQueue(_ context.Context, name string) error {
+	s.switched = append(s.switched, "pause "+name)
+	return s.err
+}
+
+func (s *fakeSource) ResumeQueue(_ context.Context, name string) error {
+	s.switched = append(s.switched, "resume "+name)
+	return s.err
+}
+
 type harness struct {
 	*testing.T
 	m    *model
@@ -161,6 +185,12 @@ type harness struct {
 func start(t *testing.T, src source, width, height int, filter ops.Filter) *harness {
 	t.Helper()
 	m := newModel(t.Context(), src, Options{Filter: filter})
+	m.home = false
+	return open(t, m, width, height)
+}
+
+func open(t *testing.T, m *model, width, height int) *harness {
+	t.Helper()
 	m.after = func(time.Duration, tea.Msg) tea.Cmd { return nil }
 	h := &harness{T: t, m: m}
 	h.send(tea.WindowSizeMsg{Width: width, Height: height})

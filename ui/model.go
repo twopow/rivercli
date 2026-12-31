@@ -26,6 +26,9 @@ type source interface {
 	Lookup(ctx context.Context, ids []int64) ([]ops.JobRef, error)
 	Retry(ctx context.Context, refs []ops.JobRef) ([]ops.JobResult, error)
 	Cancel(ctx context.Context, refs []ops.JobRef) ([]ops.JobResult, error)
+	Overview(ctx context.Context, params ops.OverviewParams) (*ops.Overview, error)
+	PauseQueue(ctx context.Context, name string) error
+	ResumeQueue(ctx context.Context, name string) error
 }
 
 type model struct {
@@ -35,10 +38,20 @@ type model struct {
 	now     func() time.Time
 	after   func(time.Duration, tea.Msg) tea.Cmd
 
-	theme         theme
-	refresh       time.Duration
+	theme     theme
+	themeName string
+	colorless bool
+	refresh   time.Duration
+	store     SettingsStore
+	saved     Settings
+	// what went wrong with the settings, until a save works
+	trouble string
+
 	width, height int
 
+	// the dashboard is under any open job, instead of the list
+	home   bool
+	dash   dashboard
 	filter ops.Filter
 	list   jobList
 	detail *jobDetail
@@ -62,6 +75,8 @@ type loading struct {
 	cancel context.CancelFunc
 	err    error
 	at     time.Time
+	began  time.Time
+	took   time.Duration
 }
 
 type status struct {
@@ -78,7 +93,7 @@ const (
 )
 
 func newModel(ctx context.Context, src source, options Options) *model {
-	return &model{
+	m := &model{
 		ctx:     ctx,
 		src:     src,
 		command: cmp.Or(options.Command, "rivercli"),
@@ -86,11 +101,17 @@ func newModel(ctx context.Context, src source, options Options) *model {
 		after: func(d time.Duration, msg tea.Msg) tea.Cmd {
 			return tea.Tick(d, func(time.Time) tea.Msg { return msg })
 		},
-		theme:    defaultTheme(),
-		refresh:  cmp.Or(options.Refresh, DefaultRefresh),
-		filter:   options.Filter,
-		selected: map[int64]struct{}{},
+		colorless: options.NoColor,
+		refresh:   options.Refresh,
+		store:     options.Settings,
+		home:      isEmpty(options.Filter),
+		filter:    options.Filter,
+		selected:  map[int64]struct{}{},
 	}
+	m.setTheme("")
+	m.loadSettings()
+	m.refresh = cmp.Or(m.refresh, DefaultRefresh)
+	return m
 }
 
 type (
@@ -99,6 +120,11 @@ type (
 		seq  int
 		page *ops.Page
 		err  error
+	}
+	overviewMsg struct {
+		seq      int
+		overview *ops.Overview
+		err      error
 	}
 	jobMsg struct {
 		seq int
@@ -136,6 +162,17 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 			return m.reload()
 		}
 		return next
+	case overviewMsg:
+		if msg.seq != m.load.seq {
+			return nil
+		}
+		if msg.err == nil {
+			m.dash.overview = msg.overview
+			m.dash.rows = m.dashboardRows()
+		}
+		return m.loaded(msg.err)
+	case queueMsg:
+		return m.queueSwitched(msg)
 	case jobMsg:
 		if msg.seq != m.load.seq {
 			return nil
@@ -188,6 +225,9 @@ func (m *model) press(msg tea.KeyPressMsg) tea.Cmd {
 	if m.detail != nil {
 		return m.pressDetail(key)
 	}
+	if m.home {
+		return m.pressDashboard(key)
+	}
 	return m.pressList(key)
 }
 
@@ -205,6 +245,8 @@ func (m *model) pressAnywhere(key string) (tea.Cmd, bool) {
 		} else {
 			m.popup = m.last.popup(m.theme)
 		}
+	case "s":
+		m.popup = &settingsPopup{}
 	case "ctrl+r":
 		return m.reload(), true
 	case "r":
@@ -235,11 +277,12 @@ func (m *model) resize(width, height int) tea.Cmd {
 	if m.tooSmall() {
 		return nil
 	}
+	m.dash.rows = m.dashboardRows()
 	if m.detail != nil {
 		m.detail.layout(m)
 	}
 	grew := m.list.resize(m.bodyHeight() - 1)
-	if m.load.seq > 0 && !grew {
+	if m.load.seq > 0 && (!grew || m.onDashboard()) {
 		return nil
 	}
 	return m.reloadSoon()
@@ -253,6 +296,7 @@ func (m *model) reload() tea.Cmd {
 	ctx, cancel := context.WithTimeout(m.ctx, loadTimeout)
 	m.load.seq++
 	m.load.busy, m.load.again, m.load.cancel = true, false, cancel
+	m.load.began = m.now()
 	seq := m.load.seq
 	if m.detail != nil {
 		id := m.detail.id
@@ -260,6 +304,13 @@ func (m *model) reload() tea.Cmd {
 			defer cancel()
 			job, err := m.src.Get(ctx, id)
 			return jobMsg{seq, job, err}
+		}
+	}
+	if m.home {
+		return func() tea.Msg {
+			defer cancel()
+			overview, err := m.src.Overview(ctx, ops.OverviewParams{})
+			return overviewMsg{seq, overview, err}
 		}
 	}
 	params := ops.ListParams{Filter: m.filter, Before: m.list.before(), Limit: min(m.list.rows+1, ops.MaxPageSize)}
@@ -280,6 +331,7 @@ func (m *model) reloadSoon() tea.Cmd {
 
 func (m *model) loaded(err error) tea.Cmd {
 	m.load.busy = false
+	m.load.took = m.now().Sub(m.load.began)
 	m.load.err = err
 	if errors.Is(err, context.DeadlineExceeded) {
 		m.load.err = fmt.Errorf("no answer within %s", loadTimeout)
@@ -290,7 +342,16 @@ func (m *model) loaded(err error) tea.Cmd {
 	if m.load.again {
 		return m.reload()
 	}
-	return m.after(m.refresh, tickMsg{m.load.seq})
+	return m.after(m.wait(), tickMsg{m.load.seq})
+}
+
+// a load in flight picks up the new wait when it's done
+func (m *model) reschedule() tea.Cmd {
+	if m.load.busy {
+		return nil
+	}
+	m.load.seq++
+	return m.after(m.wait(), tickMsg{m.load.seq})
 }
 
 func (m *model) search(filter ops.Filter) tea.Cmd {
@@ -303,6 +364,6 @@ func (m *model) search(filter ops.Filter) tea.Cmd {
 	}
 	m.filter = filter
 	m.list.reset()
-	m.detail = nil
+	m.detail, m.home = nil, false
 	return m.reload()
 }

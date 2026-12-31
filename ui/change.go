@@ -61,6 +61,9 @@ func (m *model) confirm(change *change) tea.Cmd {
 	}
 	var ids []int64
 	switch {
+	case m.onDashboard():
+		m.say(toneInfo, "%s works on jobs. Press enter to open some, or tab.", change.verb)
+		return nil
 	case m.detail != nil:
 		ids = []int64{m.detail.id}
 	case m.match != nil:
@@ -124,7 +127,8 @@ func (p *confirmPopup) press(m *model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (p *confirmPopup) view(t theme, width int) popupView {
+func (p *confirmPopup) view(m *model, width int) popupView {
+	t := m.theme
 	view := popupView{footer: t.key.Render("esc") + " close"}
 	if p.job != nil {
 		view.lines = append(view.lines, ansi.Truncate(clean(p.job.Kind), width, "…"))

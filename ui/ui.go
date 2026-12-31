@@ -29,9 +29,12 @@ type Options struct {
 	// the terminal's variables, such as TERM and COLORTERM; empty assumes a 256 color xterm
 	Environ []string
 	NoColor bool
-	Filter  ops.Filter
-	// wait between refreshes; zero means DefaultRefresh
+	// an empty one opens the dashboard, any other the matching jobs
+	Filter ops.Filter
+	// wait between refreshes; zero means the saved one, or DefaultRefresh
 	Refresh time.Duration
+	// remembers what's picked inside the UI; nil forgets it at the end
+	Settings SettingsStore
 	// program name in the commands the UI shows; empty means rivercli
 	Command string
 }
@@ -52,6 +55,7 @@ func Run(ctx context.Context, o *ops.Ops, options Options) error {
 	if options.NoColor {
 		profile = min(profile, colorprofile.ASCII)
 	}
+	options.NoColor = profile <= colorprofile.ASCII
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

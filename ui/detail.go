@@ -29,6 +29,13 @@ func (d *jobDetail) show(job *rivertype.JobRow, gone bool) {
 
 func (d *jobDetail) layout(m *model) {
 	const indent = "  "
+	if d.job == nil {
+		d.lines = []string{"", m.theme.dim.Render(indent + "Loading…")}
+		if d.gone {
+			d.lines[1] = indent + "This job no longer exists."
+		}
+		return
+	}
 	var lines []string
 	block := func(prefix, body string) {
 		body = strings.ReplaceAll(plain(text.Block(body)), "\t", "    ")

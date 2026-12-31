@@ -146,7 +146,12 @@ func (m *model) pressList(key string) tea.Cmd {
 		if !isEmpty(m.filter) {
 			return m.search(ops.Filter{})
 		}
+	case "tab":
+		return m.switchScreen()
 	case "esc":
+		if m.status.text == "" {
+			return m.switchScreen()
+		}
 		m.status = status{}
 	}
 	return nil
@@ -234,7 +239,7 @@ func (m *model) matched(msg matchMsg) tea.Cmd {
 		return nil
 	}
 	m.say(toneInfo, "Selected everything that matches: %s.", count(len(msg.refs), "job"))
-	if msg.match.then != nil && m.popup == nil && m.detail == nil {
+	if msg.match.then != nil && m.popup == nil && m.detail == nil && !m.home {
 		return m.confirm(msg.match.then)
 	}
 	return nil

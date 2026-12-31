@@ -129,7 +129,8 @@ func (p *searchForm) press(m *model, msg tea.KeyPressMsg) tea.Cmd {
 
 const labelWidth = 8
 
-func (p *searchForm) view(t theme, width int) popupView {
+func (p *searchForm) view(m *model, width int) popupView {
+	t := m.theme
 	view := popupView{
 		title:  "Search jobs",
 		footer: t.key.Render("enter") + " search   " + t.key.Render("tab") + " next   " + t.key.Render("esc") + " close",

@@ -32,9 +32,12 @@ func (m *model) render() string {
 	}
 
 	var body []string
-	if m.detail != nil {
+	switch {
+	case m.detail != nil:
 		body = m.viewDetail()
-	} else {
+	case m.home:
+		body = m.viewDashboard()
+	default:
 		body = m.viewList()
 	}
 	lines := append([]string{m.viewTitle(), m.theme.dim.Render(m.fit(m.viewSubtitle()))}, body...)
@@ -47,7 +50,7 @@ func (m *model) render() string {
 		return screen
 	}
 
-	box := drawPopup(m.theme, m.popup, m.width, m.height)
+	box := drawPopup(m, m.popup)
 	x := max((m.width-lipgloss.Width(box))/2, 0)
 	y := max((m.height-lipgloss.Height(box))/2, 0)
 	layers := lipgloss.NewCompositor(lipgloss.NewLayer(screen), lipgloss.NewLayer(box).X(x).Y(y).Z(1))
@@ -58,12 +61,15 @@ func (m *model) fit(s string) string { return ansi.Truncate(s, m.width, "…") }
 
 func (m *model) viewTitle() string {
 	left := m.theme.title.Render(clean(m.command)) + "  "
-	if m.detail != nil {
+	switch {
+	case m.detail != nil:
 		left += "job " + number64(m.detail.id)
-		if m.detail.gone {
+		if m.detail.gone && m.detail.job != nil {
 			left += "  " + m.theme.bad.Render("deleted, this is the last known state")
 		}
-	} else {
+	case m.home:
+		left += "dashboard"
+	default:
 		left += "page " + number(len(m.list.anchors)+1)
 		if m.list.more {
 			left += ", more after it"
@@ -90,6 +96,9 @@ func (m *model) viewSubtitle() string {
 		}
 		return "end"
 	}
+	if m.home {
+		return m.describeDashboard()
+	}
 	return describe(m.filter)
 }
 
@@ -100,6 +109,9 @@ func (m *model) viewStatus() string {
 	case m.running != nil:
 		return m.theme.warn.Render(m.fit(m.running.progress()))
 	case m.match != nil:
+		if m.home || m.detail != nil {
+			return m.fit("Selecting everything that matches…")
+		}
 		return m.fit("Selecting everything that matches… u stops")
 	}
 	line := m.fit(m.status.text)
@@ -119,10 +131,16 @@ func (m *model) viewHints() string {
 	}
 	hints := [][2]string{
 		{"?", "help"}, {"q", "quit"}, {"/", "search"}, {"space", "select"}, {"A", "all"}, {"r", "requeue"}, {"c", "cancel"},
-		{"a", "page"}, {"f", "filter"}, {"enter", "open"}, {"e", "command"},
+		{"a", "page"}, {"f", "filter"}, {"enter", "open"}, {"tab", "dashboard"}, {"s", "settings"}, {"e", "command"},
 	}
-	if m.detail != nil {
+	switch {
+	case m.detail != nil:
 		hints = [][2]string{{"?", "help"}, {"q", "quit"}, {"esc", "back"}, {"r", "requeue"}, {"c", "cancel"}, {"e", "command"}}
+	case m.home:
+		hints = [][2]string{
+			{"?", "help"}, {"q", "quit"}, {"enter", "open"}, {"/", "search"}, {"tab", "jobs"},
+			{"p", "pause or resume"}, {"s", "settings"}, {"f", "filter"}, {"e", "command"},
+		}
 	}
 	line := ""
 	for _, hint := range hints {
@@ -147,8 +165,8 @@ func pad(s string, width int) string {
 
 func number64(n int64) string { return strconv.FormatInt(n, 10) }
 
-func number(n int) string {
-	s := strconv.Itoa(n)
+func number[T int | int64](n T) string {
+	s := strconv.FormatInt(int64(n), 10)
 	for i := len(s) - 3; i > 0; i -= 3 {
 		s = s[:i] + "," + s[i:]
 	}

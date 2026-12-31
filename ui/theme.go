@@ -13,26 +13,80 @@ type theme struct {
 	states               map[rivertype.JobState]lipgloss.Style
 }
 
-func defaultTheme() theme {
+const (
+	themeTerminal = "terminal"
+	themeDark     = "dark"
+	themeLight    = "light"
+	themeMono     = "mono"
+)
+
+// the first is the default
+var themeNames = []string{themeTerminal, themeDark, themeLight, themeMono}
+
+var themeHints = map[string]string{
+	themeTerminal: "The terminal's own 16 colors.",
+	themeDark:     "For a dark background.",
+	themeLight:    "For a light background.",
+	themeMono:     "No color.",
+}
+
+func newTheme(name string) theme {
+	switch name {
+	case themeDark:
+		return colored(palette{
+			red: "#ff7b72", green: "#7ee787", yellow: "#e3b341", purple: "#d2a8ff", cyan: "#56d4dd",
+			dim: "#949494", cursor: "#264f78", onCursor: "#ffffff",
+		})
+	case themeLight:
+		return colored(palette{
+			red: "#cf222e", green: "#1a7f37", yellow: "#7d4e00", purple: "#8250df", cyan: "#0a6c74",
+			dim: "#626262", cursor: "#0550ae", onCursor: "#ffffff",
+		})
+	case themeMono:
+		plain := lipgloss.NewStyle()
+		bold := plain.Bold(true)
+		return theme{
+			title: bold, dim: plain.Faint(true), header: bold, cursor: plain.Reverse(true),
+			marked: bold, good: plain, bad: bold, warn: bold, key: bold, border: plain,
+		}
+	default:
+		return colored(palette{red: "1", green: "2", yellow: "3", purple: "5", cyan: "6"})
+	}
+}
+
+// an empty dim or cursor uses the terminal's own faint or reversed text
+type palette struct {
+	red, green, yellow, purple, cyan string
+	dim, cursor, onCursor            string
+}
+
+func colored(p palette) theme {
 	base := lipgloss.NewStyle()
 	color := func(c string) lipgloss.Style { return base.Foreground(lipgloss.Color(c)) }
-	return theme{
+	t := theme{
 		title:  base.Bold(true),
 		dim:    base.Faint(true),
 		header: base.Bold(true),
 		cursor: base.Reverse(true),
-		marked: color("6").Bold(true),
-		good:   color("2"),
-		bad:    color("1").Bold(true),
-		warn:   color("3").Bold(true),
-		key:    color("6"),
-		border: color("6"),
+		marked: color(p.cyan).Bold(true),
+		good:   color(p.green),
+		bad:    color(p.red).Bold(true),
+		warn:   color(p.yellow).Bold(true),
+		key:    color(p.cyan),
+		border: color(p.cyan),
 		states: map[rivertype.JobState]lipgloss.Style{
-			rivertype.JobStateCancelled: color("5"),
-			rivertype.JobStateCompleted: color("2"),
-			rivertype.JobStateDiscarded: color("1"),
-			rivertype.JobStateRetryable: color("3"),
-			rivertype.JobStateRunning:   color("6"),
+			rivertype.JobStateCancelled: color(p.purple),
+			rivertype.JobStateCompleted: color(p.green),
+			rivertype.JobStateDiscarded: color(p.red),
+			rivertype.JobStateRetryable: color(p.yellow),
+			rivertype.JobStateRunning:   color(p.cyan),
 		},
 	}
+	if p.dim != "" {
+		t.dim = color(p.dim)
+	}
+	if p.cursor != "" {
+		t.cursor = color(p.onCursor).Background(lipgloss.Color(p.cursor))
+	}
+	return t
 }

@@ -9,7 +9,7 @@ import (
 
 type popup interface {
 	press(m *model, msg tea.KeyPressMsg) tea.Cmd
-	view(t theme, width int) popupView
+	view(m *model, width int) popupView
 	at() *int
 }
 
@@ -57,13 +57,14 @@ func (p *textPopup) press(m *model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (p *textPopup) view(t theme, _ int) popupView {
-	return popupView{title: p.title, lines: p.lines, footer: t.key.Render("esc") + " close"}
+func (p *textPopup) view(m *model, _ int) popupView {
+	return popupView{title: p.title, lines: p.lines, footer: m.theme.key.Render("esc") + " close"}
 }
 
 func helpLines(t theme) []string {
 	var lines []string
 	for _, item := range [][2]string{
+		{"tab", "switch between dashboard and jobs"},
 		{"/", "search errors of failed jobs"},
 		{"f", "filter by state, kind or queue"},
 		{"x", "clear the filters"},
@@ -77,12 +78,15 @@ func helpLines(t theme) []string {
 		{"c", "cancel the selection or current job"},
 		{"m", "show the last result in full"},
 		{"", ""},
-		{"enter", "open a job"},
-		{"esc", "go back, or dismiss a message"},
+		{"p", "pause or resume a queue, on the dashboard"},
+		{"", ""},
+		{"enter", "open what the cursor is on"},
+		{"esc", "dismiss a message, or go back"},
 		{"up down", "move, or k j"},
 		{"left right", "change page, or h l"},
 		{"g G", "first page, last row"},
 		{"", ""},
+		{"s", "settings: theme and refresh rate"},
 		{"e", "show this search as a command"},
 		{"ctrl+r", "refresh now"},
 		{"q", "quit"},
@@ -101,6 +105,9 @@ func newCommandPopup(m *model) *commandPopup {
 	name := clean(m.command)
 	if m.detail != nil {
 		return &commandPopup{commands: []string{name + " jobs show " + number64(m.detail.id)}}
+	}
+	if m.home {
+		return &commandPopup{commands: []string{name + " counts"}}
 	}
 	flags := filterFlags(m.filter)
 	p := &commandPopup{commands: []string{name + " jobs list" + flags}}
@@ -126,7 +133,8 @@ func (p *commandPopup) press(m *model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (p *commandPopup) view(t theme, _ int) popupView {
+func (p *commandPopup) view(m *model, _ int) popupView {
+	t := m.theme
 	view := popupView{
 		title:  "The same as a command",
 		footer: t.key.Render("1") + " to " + t.key.Render(number(len(p.commands))) + " copy   " + t.key.Render("esc") + " close",
@@ -146,10 +154,11 @@ func (p *commandPopup) view(t theme, _ int) popupView {
 	return view
 }
 
-func drawPopup(t theme, p popup, width, height int) string {
+func drawPopup(m *model, p popup) string {
+	t, width, height := m.theme, m.width, m.height
 	const sides, edges = 4, 5
 	inner := min(width-sides, 76)
-	view := p.view(t, inner)
+	view := p.view(m, inner)
 
 	var lines []string
 	focus := 0
