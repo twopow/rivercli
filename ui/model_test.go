@@ -632,6 +632,16 @@ func TestClosedPopupLeavesNothing(t *testing.T) {
 	}
 }
 
+func TestLongErrorsDontSlowTheKeys(t *testing.T) {
+	src := &fakeSource{}
+	src.add(50, discarded, "fetch:\n"+strings.Repeat("01234é789 ", 100_000))
+	h := start(t, src, 120, 50, ops.Filter{})
+	require.Regexp(t, `fetch: (01234é789 )+0?1?2?3?4?é?7?8?9?…`, h.screen())
+	began := time.Now()
+	h.press("down", "r", "esc")
+	require.Less(t, time.Since(began), time.Second, "cleaning all of them takes many")
+}
+
 func TestDetail(t *testing.T) {
 	src := &fakeSource{}
 	src.add(3, discarded, "boom \x1b[31m[red]\n"+strings.Repeat("long ", 40))

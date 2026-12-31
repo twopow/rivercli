@@ -262,7 +262,8 @@ func (m *model) dashboardRows() []dashRow {
 	}
 	for _, top := range overview.TopErrors {
 		numbers := padLeft(number(top.Count), 6) + "  " + pad(shortAge(overview.At.Sub(top.LatestAt)), 6) + "  "
-		message := ansi.Truncate(clean(top.Error), m.width-2-ansi.StringWidth(numbers), "…")
+		width := m.width - 2 - ansi.StringWidth(numbers)
+		message := ansi.Truncate(cleanStart(top.Error, width), width, "…")
 		rows = append(rows, dashRow{cells: []dashCell{{
 			key: "error " + top.Error, plain: numbers + message, styled: numbers + message,
 			open: ops.Filter{States: ops.FailedStates(), Error: top.Error},

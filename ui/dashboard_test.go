@@ -427,8 +427,10 @@ func TestVisitingTheDashboardDoesntCountAgain(t *testing.T) {
 
 	listing := m.update(keyPress("tab"))
 	visit(0, "tab")
+	src.err = errors.New("too late")
 	h.send(listing())
-	require.True(t, m.onDashboard(), "a list that was left doesn't count")
+	require.NotContains(t, h.screen(), "too late")
+	src.err = nil
 	h.tick()
 	require.Equal(t, 2, src.overviews, "the timer still counts")
 

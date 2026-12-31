@@ -146,7 +146,7 @@ func (p *confirmPopup) view(m *model, width int) popupView {
 	view := popupView{footer: t.key.Render("esc") + " close"}
 	if p.job != nil {
 		view.lines = append(view.lines, ansi.Truncate(clean(p.job.Kind), width, "…"))
-		if message := clean(jobtext.LatestError(p.job)); message != "" {
+		if message := cleanStart(jobtext.LatestError(p.job), width); message != "" {
 			view.lines = append(view.lines, ansi.Truncate(message, width, "…"))
 		}
 	}

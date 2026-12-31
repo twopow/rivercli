@@ -23,6 +23,13 @@ func TestLine(t *testing.T) {
 	}
 }
 
+func TestLineStart(t *testing.T) {
+	require.Equal(t, "ab c", LineStart(" \n\x1ba\u202eb\r\n c d", 4))
+	require.Equal(t, "日本", LineStart("日本語", 2))
+	require.Equal(t, "abc", LineStart("abc", 9))
+	require.Empty(t, LineStart("abc", 0))
+}
+
 func TestBlock(t *testing.T) {
 	for name, tc := range map[string]struct{ in, want string }{
 		"newlines and tabs kept": {"a\n\tb\n", "a\n\tb\n"},

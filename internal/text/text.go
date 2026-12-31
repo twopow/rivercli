@@ -7,10 +7,16 @@ import (
 	"golang.org/x/text/width"
 )
 
-func Line(s string) string {
+func Line(s string) string { return LineStart(s, len(s)) }
+
+// stops once it has limit characters, so a long string costs no more than a short one
+func LineStart(s string, limit int) string {
 	var b strings.Builder
 	space := false
 	for _, r := range s {
+		if limit <= 0 {
+			break
+		}
 		if unicode.IsSpace(r) {
 			space = b.Len() > 0
 			continue
@@ -20,9 +26,11 @@ func Line(s string) string {
 		}
 		if space {
 			b.WriteByte(' ')
+			limit--
 			space = false
 		}
 		b.WriteRune(r)
+		limit--
 	}
 	return b.String()
 }

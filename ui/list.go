@@ -286,7 +286,7 @@ func (m *model) columns() []column {
 		return c.name != "ID" && c.name != "STATE" && !keep[c.name]
 	})
 	return append(columns, column{"ERROR", minError + room, func(job *rivertype.JobRow) string {
-		return clean(jobtext.LatestError(job))
+		return cleanStart(jobtext.LatestError(job), minError+room)
 	}})
 }
 

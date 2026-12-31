@@ -167,6 +167,9 @@ func (m *model) viewHints() string {
 
 func clean(s string) string { return plain(text.Line(s)) }
 
+// enough of a job's error to fill width, zero width marks included
+func cleanStart(s string, width int) string { return plain(text.LineStart(s, 4*width)) }
+
 func pad(s string, width int) string {
 	s = ansi.Truncate(s, width, "…")
 	return s + strings.Repeat(" ", max(width-ansi.StringWidth(s), 0))
