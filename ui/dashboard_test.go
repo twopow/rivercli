@@ -378,6 +378,87 @@ func TestDashboardLoads(t *testing.T) {
 	require.Contains(t, h.screen(), "Can't load the dashboard.")
 }
 
+func TestSlowListBacksOff(t *testing.T) {
+	src := &fakeSource{}
+	src.add(3, discarded, "x")
+	m := newModel(t.Context(), src, Options{Filter: ops.Filter{Error: "x"}})
+	clock := time.Now()
+	m.now = func() time.Time { return clock }
+	h := open(t, m, 100, 30)
+	var waits []time.Duration
+	m.after = func(d time.Duration, _ tea.Msg) tea.Cmd {
+		waits = append(waits, d)
+		return nil
+	}
+	for _, took := range []time.Duration{40 * time.Second, 100 * time.Millisecond} {
+		slow := m.update(tickMsg{m.load.seq})
+		clock = clock.Add(took)
+		h.send(slow())
+	}
+	require.Equal(t, []time.Duration{160 * time.Second, DefaultRefresh}, waits)
+}
+
+func TestVisitingTheDashboardDoesntCountAgain(t *testing.T) {
+	src := &fakeSource{overview: exampleOverview()}
+	src.add(3, discarded, "x")
+	m := newModel(t.Context(), src, Options{})
+	clock := time.Now()
+	m.now = func() time.Time { return clock }
+	h := open(t, m, 100, 40)
+	var wait time.Duration
+	m.after = func(d time.Duration, _ tea.Msg) tea.Cmd {
+		wait = d
+		return nil
+	}
+	visit := func(want int, keys ...string) {
+		t.Helper()
+		before := src.overviews
+		h.press(keys...)
+		require.True(t, m.onDashboard())
+		require.Equal(t, want, src.overviews-before, keys)
+		require.Contains(t, h.screen(), "12,270")
+	}
+	h.moveTo("waiting")
+	clock = clock.Add(3 * time.Second)
+	visit(0, "tab", "tab")
+	require.Equal(t, 7*time.Second, wait)
+	visit(0, "enter", "esc")
+	visit(0, "tab", "enter", "esc", "tab")
+
+	listing := m.update(keyPress("tab"))
+	visit(0, "tab")
+	h.send(listing())
+	require.True(t, m.onDashboard(), "a list that was left doesn't count")
+	h.tick()
+	require.Equal(t, 2, src.overviews, "the timer still counts")
+
+	visit(1, "ctrl+r")
+	clock = clock.Add(dashboardRefresh)
+	visit(1, "tab", "tab")
+
+	visit(1, "tab", "space", "r", "y", "tab")
+	visit(0, "tab", "tab")
+
+	h.moveTo("queue default")
+	h.press("p")
+	pause := m.update(keyPress("y"))
+	h.press("tab")
+	h.send(pause())
+	visit(1, "tab")
+
+	src.err = errors.New("no database")
+	h.press("ctrl+r")
+	src.err = nil
+	visit(1, "tab", "tab")
+
+	slow := m.update(keyPress("ctrl+r"))
+	clock = clock.Add(20 * time.Second)
+	h.send(slow())
+	clock = clock.Add(70 * time.Second)
+	visit(0, "tab", "tab")
+	require.Equal(t, 10*time.Second, wait, "four times what counting took")
+}
+
 func TestScriptsOnDashboard(t *testing.T) {
 	overview := exampleOverview()
 	paused := time.Now()

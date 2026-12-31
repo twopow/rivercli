@@ -171,8 +171,10 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		if msg.seq != m.load.seq {
 			return nil
 		}
+		m.dash.stale = msg.err != nil
 		if msg.err == nil {
 			m.dash.overview, m.dash.at = msg.overview, m.now()
+			m.dash.took = m.dash.at.Sub(m.load.began)
 			m.dash.rows = m.dashboardRows()
 		}
 		return m.loaded(msg.err)
@@ -294,14 +296,19 @@ func (m *model) resize(width, height int) tea.Cmd {
 	return m.reloadSoon()
 }
 
-// drops any load still in flight, so there's one at a time and the newest wins
-func (m *model) reload() tea.Cmd {
+// there's one load at a time, and only the newest one's answer counts
+func (m *model) drop() {
 	if m.load.cancel != nil {
 		m.load.cancel()
 	}
-	ctx, cancel := context.WithTimeout(m.ctx, loadTimeout)
 	m.load.seq++
-	m.load.busy, m.load.again, m.load.cancel = true, false, cancel
+	m.load.busy, m.load.again = false, false
+}
+
+func (m *model) reload() tea.Cmd {
+	m.drop()
+	ctx, cancel := context.WithTimeout(m.ctx, loadTimeout)
+	m.load.busy, m.load.cancel = true, cancel
 	m.load.began = m.now()
 	seq := m.load.seq
 	if m.detail != nil {

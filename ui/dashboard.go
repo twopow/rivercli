@@ -18,14 +18,17 @@ import (
 const (
 	// counting reads the whole jobs table
 	dashboardRefresh = 10 * time.Second
-	// and gets at most a fifth of the time
-	dashboardIdle = 4
+	// a load gets at most a fifth of the time
+	idleShare = 4
 )
 
 type dashboard struct {
 	overview *ops.Overview
 	rows     []dashRow
 	at       time.Time
+	took     time.Duration
+	// not worth keeping until it's due, after a change or an error
+	stale bool
 	// the cursor stays on what it's on, wherever a refresh moves that
 	key      string
 	row, col int
@@ -50,15 +53,30 @@ type dashCell struct {
 func (m *model) onDashboard() bool { return m.home && m.detail == nil }
 
 func (m *model) wait() time.Duration {
+	wait := max(m.refresh, idleShare*m.load.took)
 	if m.onDashboard() {
-		return max(m.refresh, dashboardRefresh, dashboardIdle*m.load.took)
+		return max(wait, dashboardRefresh)
 	}
-	return m.refresh
+	return wait
 }
 
 func (m *model) switchScreen() tea.Cmd {
 	m.home = !m.home
-	return m.reload()
+	return m.arrive()
+}
+
+// the dashboard is only counted again when that's due
+func (m *model) arrive() tea.Cmd {
+	if !m.onDashboard() || m.dash.overview == nil || m.dash.stale {
+		return m.reload()
+	}
+	m.drop()
+	m.load.took, m.load.err = m.dash.took, nil
+	left := m.dash.at.Add(m.wait()).Sub(m.now())
+	if left <= 0 {
+		return m.reload()
+	}
+	return m.after(left, tickMsg{m.load.seq})
 }
 
 func (m *model) pressDashboard(key string) tea.Cmd {
@@ -487,6 +505,7 @@ func (m *model) switchQueue(name string, resume bool) tea.Cmd {
 
 func (m *model) queueSwitched(msg queueMsg) tea.Cmd {
 	m.switching = nil
+	m.dash.stale = true
 	verb, done := "pause", "Paused"
 	if msg.resume {
 		verb, done = "resume", "Resumed"

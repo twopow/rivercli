@@ -279,9 +279,14 @@ parameters, so the numbers match. Errors come before queues and kinds since ther
 most ten of them and they're what an operator is looking for. State columns that don't
 fit are summed as `other`, or left out when not even one fits; the total always shows.
 
-**The dashboard refreshes every 10 seconds at most**, however fast the list does, and
-waits four times as long as the last count took if that's longer. It reads the whole jobs
-table. `ctrl+r` doesn't wait.
+**A slow query slows its own refresh.** Every screen waits four times as long as its last
+load took, if that's longer than the refresh rate. An error search without a state reads
+the whole jobs table just as counting does.
+
+**The dashboard is counted every 10 seconds at most**, however fast the list refreshes, since
+it always reads the whole table. Coming back to it shows the last count until the next is
+due. `ctrl+r` doesn't wait, and neither does the first visit after a change made in the UI or
+a failed count.
 
 **Opening an error from the dashboard** searches the failed states for its first line, with
 no time limit. That can find more jobs than the dashboard counted: older ones, and ones

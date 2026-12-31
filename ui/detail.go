@@ -82,7 +82,7 @@ func (m *model) pressDetail(key string) tea.Cmd {
 	switch key {
 	case "esc", "backspace", "left", "h", "enter":
 		m.detail = nil
-		return m.reload()
+		return m.arrive()
 	case "up", "k":
 		d.scroll(-1, height)
 	case "down", "j":

@@ -266,6 +266,7 @@ func (m *model) nextBatch() tea.Cmd {
 
 func (m *model) changed(msg changeMsg) tea.Cmd {
 	run := msg.running
+	m.dash.stale = true
 	run.results = append(run.results, msg.results...)
 	run.tried = min(run.tried+changeBatch, len(run.refs))
 	if msg.err == nil && run.tried < len(run.refs) && !m.quitting {

@@ -140,9 +140,9 @@ Press `s` to change these. They apply at once and are remembered.
 
 - **Theme**: `terminal` uses the terminal's own colors, `dark` and `light` suit those
   backgrounds, and `mono` has no color.
-- **Refresh**: how long to wait between updates. The dashboard waits at least 10 seconds,
-  and longer when counting is slow, since it reads the whole jobs table. `--refresh`
-  wins over the saved rate and isn't saved itself.
+- **Refresh**: how long to wait between updates. After a slow query it waits longer, four
+  times as long as the query took. The dashboard waits at least 10 seconds, since it reads
+  the whole jobs table. `--refresh` wins over the saved rate and isn't saved itself.
 
 They're kept in `rivercli/settings.json`, under `~/.config` on Linux (or
 `$XDG_CONFIG_HOME`), `~/Library/Application Support` on macOS and `%AppData%` on
