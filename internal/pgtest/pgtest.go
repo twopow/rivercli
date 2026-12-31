@@ -137,6 +137,28 @@ func (db *DB) Insert(t *testing.T, job Job) int64 {
 	return id
 }
 
+// CompleteWhenAwaited completes a job in a transaction that commits once another waits for
+// it. The returned func says whether one did.
+func (db *DB) CompleteWhenAwaited(t *testing.T, id int64) func() bool {
+	t.Helper()
+	tx, err := db.Pool.Begin(t.Context())
+	require.NoError(t, err)
+	_, err = tx.Exec(t.Context(), "update "+db.Table("river_job")+" set state = 'completed', finalized_at = now() where id = $1", id)
+	require.NoError(t, err)
+	pid := tx.Conn().PgConn().PID()
+
+	awaited := make(chan bool, 1)
+	go func() {
+		waiting := false
+		for start := time.Now(); !waiting && time.Since(start) < 10*time.Second; time.Sleep(5 * time.Millisecond) {
+			_ = db.Pool.QueryRow(t.Context(),
+				"select exists (select from pg_locks where not granted and $1 = any(pg_blocking_pids(pid)))", int32(pid)).Scan(&waiting)
+		}
+		awaited <- tx.Commit(t.Context()) == nil && waiting
+	}()
+	return func() bool { return <-awaited }
+}
+
 func (db *DB) InsertQueue(t *testing.T, name string) {
 	t.Helper()
 	_, err := db.Pool.Exec(t.Context(), "insert into "+db.Table("river_queue")+" (name, updated_at) values ($1, now())", name)

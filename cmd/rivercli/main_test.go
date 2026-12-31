@@ -3,14 +3,18 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/alecthomas/kong"
 	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 
 	"github.com/twopow/rivercli/commands"
 	"github.com/twopow/rivercli/internal/pgtest"
+	"github.com/twopow/rivercli/ui"
 )
 
 func runCLI(t *testing.T, args ...string) (int, string, string) {
@@ -144,4 +148,45 @@ func TestUINeedsATerminal(t *testing.T) {
 	require.Equal(t, commands.ExitFailure, code)
 	require.Empty(t, stdout)
 	require.Contains(t, stderr, "needs a terminal")
+}
+
+func TestRiverLogsStayOffTheUI(t *testing.T) {
+	for command, want := range map[string]string{"ui": "", "counts": "log", "jobs list": "log"} {
+		var app cli
+		parser, err := kong.New(&app, kong.Vars{"version": ""})
+		require.NoError(t, err)
+		parsed, err := parser.Parse(strings.Fields(command))
+		require.NoError(t, err)
+		var stderr bytes.Buffer
+		_, err = riverLogs(parsed, &stderr).Write([]byte("log"))
+		require.NoError(t, err)
+		require.Equal(t, want, stderr.String(), command)
+	}
+}
+
+func TestSettingsStore(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	dir, err := os.UserConfigDir()
+	require.NoError(t, err)
+	require.NoError(t, settingsStore().Save(t.Context(), ui.Settings{Theme: "dark"}))
+	contents, err := os.ReadFile(filepath.Join(dir, "rivercli", "settings.json"))
+	require.NoError(t, err)
+	require.Contains(t, string(contents), "dark")
+
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	require.Nil(t, settingsStore())
+}
+
+func TestNoColor(t *testing.T) {
+	for _, test := range []struct {
+		noColor, term string
+		want          bool
+	}{{"", "xterm", false}, {"1", "xterm", true}, {"", "dumb", true}, {"", "", false}} {
+		t.Setenv("NO_COLOR", test.noColor)
+		t.Setenv("TERM", test.term)
+		require.Equal(t, test.want, noColor(), test)
+	}
 }

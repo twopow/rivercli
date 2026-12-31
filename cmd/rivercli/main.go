@@ -77,11 +77,7 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	if err != nil {
 		return err
 	}
-	logs := stderr
-	if parsed.Command() == "ui" {
-		// it would draw over the UI
-		logs = io.Discard
-	}
+	logs := riverLogs(parsed, stderr)
 	newClient := func(schema string) (*river.Client[pgx.Tx], error) {
 		return river.NewClient(riverpgxv5.New(pool), &river.Config{
 			Schema: schema,
@@ -101,19 +97,35 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		}
 		o.AlsoNotify(unnamed)
 	}
-	// without a home directory, settings last until the UI closes
-	if dir, err := os.UserConfigDir(); err == nil {
-		app.UI.Settings = ui.FileSettings(filepath.Join(dir, "rivercli", "settings.json"))
-	}
+	app.UI.Settings = settingsStore()
 	return commands.Run(ctx, parsed, &commands.Env{
 		Ops:     o,
 		Stdin:   stdin,
 		Stdout:  stdout,
 		Stderr:  stderr,
-		NoColor: os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb",
+		NoColor: noColor(),
 		Environ: os.Environ(),
 	})
 }
+
+func riverLogs(parsed *kong.Context, stderr io.Writer) io.Writer {
+	if parsed.Command() == "ui" {
+		// it would draw over the UI
+		return io.Discard
+	}
+	return stderr
+}
+
+// without a home directory, settings last until the UI closes
+func settingsStore() ui.SettingsStore {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return nil
+	}
+	return ui.FileSettings(filepath.Join(dir, "rivercli", "settings.json"))
+}
+
+func noColor() bool { return os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" }
 
 func connect(ctx context.Context) (*pgxpool.Pool, error) {
 	url := os.Getenv("DATABASE_URL")

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/riverqueue/river/rivertype"
@@ -78,6 +80,18 @@ func TestRetryByFilter(t *testing.T) {
 	require.Equal(t, commands.ExitOK, code)
 	require.Empty(t, stdout)
 	require.Equal(t, "No jobs match.\n", stderr)
+}
+
+func TestRetryByFilterLeavesAJobThatCompletedSince(t *testing.T) {
+	db := setup(t)
+	id := db.Insert(t, pgtest.Job{State: rivertype.JobStateRetryable})
+	awaited := db.CompleteWhenAwaited(t, id)
+	code, stdout, stderr := runCLI(t, "jobs", "retry", "--failed", "--yes")
+	require.True(t, awaited())
+	require.Equal(t, commands.ExitOK, code)
+	require.Equal(t, "completed\t1\tstate_changed\n", stdout)
+	require.Equal(t, fmt.Sprintf("Job %d left alone: it's now completed.\nRetried 0 of 1 job.\n", id), stderr)
+	require.Equal(t, "completed", states(t, db)[id])
 }
 
 func TestRetryByID(t *testing.T) {
@@ -157,11 +171,17 @@ func TestIDPipe(t *testing.T) {
 		require.Equal(t, before, states(t, db))
 	}
 
+	var stdout, stderr bytes.Buffer
+	broken := io.MultiReader(strings.NewReader(fmt.Sprintf("%d\n", match)), iotest.ErrReader(errors.New("pipe broke")))
+	require.Equal(t, commands.ExitFailure, run(t.Context(), []string{"jobs", "retry", "-"}, broken, &stdout, &stderr))
+	require.Contains(t, stderr.String(), "pipe broke")
+	require.Equal(t, before, states(t, db), "the list could be missing some")
+
 	_, ids, _ := runCLI(t, "jobs", "list", "--ids", "--failed", "--error", "401")
 	require.Equal(t, fmt.Sprintf("%d\n", match), ids)
-	code, stdout, _ := runCLIWithInput(t, ids, "jobs", "retry", "-")
+	code, output, _ := runCLIWithInput(t, ids, "jobs", "retry", "-")
 	require.Equal(t, commands.ExitOK, code)
-	require.Equal(t, "discarded\t1\tretried\n", stdout)
+	require.Equal(t, "discarded\t1\tretried\n", output)
 	before[match] = "available"
 	require.Equal(t, before, states(t, db))
 }

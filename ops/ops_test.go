@@ -260,6 +260,23 @@ func TestOverview(t *testing.T) {
 	require.Nil(t, empty.OldestWaiting)
 	require.Empty(t, empty.TopErrors)
 
+	db.Insert(t, pgtest.Job{State: rivertype.JobStateScheduled, ScheduledAt: time.Now().Add(time.Hour)})
+	db.Insert(t, pgtest.Job{State: rivertype.JobStateRetryable, ScheduledAt: time.Now().Add(time.Hour)})
+	for _, state := range []rivertype.JobState{rivertype.JobStatePending, rivertype.JobStateRunning, rivertype.JobStateCompleted, rivertype.JobStateCancelled, rivertype.JobStateDiscarded} {
+		db.Insert(t, pgtest.Job{State: state, ScheduledAt: time.Now().Add(-time.Hour)})
+	}
+	future, err := o.Overview(t.Context(), ops.OverviewParams{})
+	require.NoError(t, err)
+	require.Nil(t, future.OldestWaiting, "none of them is due")
+	for i, state := range []rivertype.JobState{rivertype.JobStateAvailable, rivertype.JobStateRetryable, rivertype.JobStateScheduled} {
+		id := db.Insert(t, pgtest.Job{State: state, ScheduledAt: time.Now().Add(-time.Duration(i+1) * time.Minute)})
+		overdue, err := o.Overview(t.Context(), ops.OverviewParams{})
+		require.NoError(t, err)
+		require.Equal(t, id, overdue.OldestWaiting.ID, state)
+	}
+	_, err = db.Pool.Exec(t.Context(), "truncate "+db.Table("river_job"))
+	require.NoError(t, err)
+
 	db.InsertQueue(t, "idle")
 	db.InsertQueue(t, "mail")
 	require.NoError(t, o.PauseQueue(t.Context(), "mail"))
@@ -268,7 +285,7 @@ func TestOverview(t *testing.T) {
 	overdue := db.Insert(t, pgtest.Job{Kind: "email", Queue: "mail", State: rivertype.JobStateRetryable, ScheduledAt: hourAgo, Errors: []string{"401 Unauthorized\ntrace a"}})
 	db.Insert(t, pgtest.Job{Kind: "email", Queue: "mail", State: rivertype.JobStateDiscarded, ScheduledAt: hourAgo.Add(-time.Hour), Errors: []string{"401 Unauthorized\r\ntrace b"}})
 	db.Insert(t, pgtest.Job{Kind: "email", Queue: "mail", State: rivertype.JobStateDiscarded, Errors: []string{"timeout"}})
-	db.Insert(t, pgtest.Job{State: rivertype.JobStateDiscarded, AttemptedAt: time.Now().Add(-48 * time.Hour), Errors: []string{"ancient"}})
+	db.Insert(t, pgtest.Job{State: rivertype.JobStateDiscarded, AttemptedAt: time.Now().Add(-25 * time.Hour), Errors: []string{"ancient"}})
 	db.Insert(t, pgtest.Job{State: rivertype.JobStateCompleted, Errors: []string{"recovered"}})
 	db.Insert(t, pgtest.Job{State: rivertype.JobStateScheduled, ScheduledAt: time.Now().Add(time.Hour)})
 

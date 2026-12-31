@@ -75,6 +75,16 @@ func TestRetryLeavesDriftedAndMissingJobs(t *testing.T) {
 	require.Equal(t, rivertype.JobStateCompleted, job.State)
 }
 
+func TestRetryWaitsForAJobThatIsFinishing(t *testing.T) {
+	db, o := setup(t)
+	id := db.Insert(t, pgtest.Job{State: rivertype.JobStateRetryable})
+	awaited := db.CompleteWhenAwaited(t, id)
+	results, err := o.Retry(t.Context(), []ops.JobRef{{ID: id, State: rivertype.JobStateRetryable}})
+	require.True(t, awaited())
+	require.NoError(t, err)
+	require.Equal(t, []ops.JobResult{{ID: id, State: rivertype.JobStateCompleted, Outcome: ops.OutcomeStateChanged}}, results)
+}
+
 func TestRetryIsolatesUniqueConflicts(t *testing.T) {
 	db, o := setup(t)
 	before := db.Insert(t, pgtest.Job{State: rivertype.JobStateDiscarded})
