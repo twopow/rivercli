@@ -71,8 +71,9 @@ Scope:
 - Selection keyed by job ID: space toggles, one key selects the page, another
   selects everything that matches, using `ops.Match`.
 - Bulk requeue and cancel behind a confirmation showing the total and the breakdown
-  by state. Call `ops.Lookup` when it opens so the states are current, then pass
-  those refs to `ops.Retry`. Slice the refs to show progress.
+  by state. Call `ops.Lookup` when it opens so the states are current, compare them with
+  the states at selection, then pass the current refs to `ops.Retry`. Slice them to show
+  progress.
 - Status messages survive a refresh. Refreshes never overlap, and a slow or stale
   response never replaces a newer one.
 - Nice to have: a key that shows the equivalent command, shell-quoted.
@@ -244,12 +245,20 @@ filter has no error or states yet, because a completed job keeps its old errors 
 requeueing it would run it again. It's visible in the form and can be unticked. A new
 search clears the selection, so jobs no longer shown can't be requeued by surprise.
 
-**Confirming in the UI** takes `y` and nothing else, and only once the breakdown is on
-screen. Jobs it says will be left alone aren't sent, and are unselected. Pressing `r` or
-`c` while everything that matches is still being selected waits for that, then asks. A
-job is unselected once it's handled, so ones that failed or weren't reached stay
-selected for another try, unless the user has unselected them meanwhile. Nothing is ever
-reselected.
+**The UI selection keeps the state each job had when it was selected**, and a requeue
+leaves out jobs that have completed or been cancelled since. River's own retries succeed
+while an operator is still selecting, as soon as the token works, and those jobs mustn't
+run twice. The current state alone can't tell them from completed jobs picked on purpose,
+which do run again. A job that isn't loaded yet has no state to compare, so if it's
+completed it's left out. Other moves, such as `retryable` to `discarded`, don't matter
+here: the job still needs what was asked.
+
+**Confirming in the UI** takes `y` and nothing else, and only once all of the breakdown has
+been on screen, which takes scrolling in a very small window. Jobs it says will be left
+alone aren't sent, and are unselected. Pressing `r` or `c` while everything that matches is
+still being selected waits for that, then asks. A job is unselected once it's handled, so
+ones that failed or weren't reached stay selected for another try, unless the user has
+unselected them meanwhile. A change never selects anything.
 
 **Quitting during a change** is ctrl+c only. It finishes the current batch of 100, then
 exits 1 and says how many jobs were done, with the first failure and any error.

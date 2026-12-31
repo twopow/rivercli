@@ -19,6 +19,7 @@ import (
 
 const (
 	available  = rivertype.JobStateAvailable
+	cancelled  = rivertype.JobStateCancelled
 	completed  = rivertype.JobStateCompleted
 	discarded  = rivertype.JobStateDiscarded
 	retryable  = rivertype.JobStateRetryable
@@ -456,6 +457,100 @@ func TestConfirmation(t *testing.T) {
 	require.Contains(t, h.screen(), "no [31mdatabase")
 	h.press("y")
 	require.Empty(t, src.changed)
+}
+
+func TestJobsDoneSinceSelectedAreLeftAlone(t *testing.T) {
+	for _, pick := range [][]string{{"A"}, {"a"}, {"space", "space", "space", "space"}} {
+		src := &fakeSource{}
+		src.add(2, retryable, "401 Unauthorized")
+		src.add(2, discarded, "401 Unauthorized")
+		h := start(t, src, 100, 24, ops.Filter{})
+		h.press(pick...)
+		require.Len(t, h.m.selected, 4)
+		src.jobs[0].State, src.jobs[2].State = completed, cancelled
+		h.tick()
+		h.press("r")
+		require.Contains(t, h.screen(), "Requeue 2 of 4 jobs?")
+		require.Regexp(t, `discarded +1 +will run `, h.screen())
+		require.Regexp(t, `retryable +1 +will run `, h.screen())
+		require.Regexp(t, `completed +1 +since selected, left alone`, h.screen())
+		require.Regexp(t, `cancelled +1 +since selected, left alone`, h.screen())
+		h.press("y")
+		require.Equal(t, []ops.JobRef{{ID: 2, State: retryable}, {ID: 4, State: discarded}}, src.changed)
+		require.Empty(t, h.m.selected, "or the next r would ask about them again")
+	}
+}
+
+func TestCompletedJobsCanStillBeRerun(t *testing.T) {
+	src := &fakeSource{}
+	src.add(3, completed, "")
+	src.add(2, discarded, "x")
+	h := start(t, src, 100, 24, ops.Filter{})
+	h.press("A", "r")
+	require.Contains(t, h.screen(), "Requeue 5 jobs?")
+	require.Regexp(t, `completed +3 +will run again`, h.screen())
+	h.press("y")
+	require.Len(t, src.changed, 5)
+
+	src.jobs[4].State = completed
+	h.press("r")
+	require.Contains(t, h.screen(), "Nothing to requeue", "it was available when the list loaded")
+	require.Regexp(t, `completed +1 +since selected, left alone`, h.screen())
+	h.press("y", "esc")
+	require.Len(t, src.changed, 5)
+	h.tick()
+	h.press("r", "y")
+	require.Equal(t, ops.JobRef{ID: 5, State: completed}, src.changed[5])
+
+	src.jobs[4].State = completed
+	h.tick()
+	h.press("enter", "r", "y")
+	require.Equal(t, ops.JobRef{ID: 5, State: completed}, src.changed[6])
+}
+
+func TestJobNotSeenYetIsLeftAloneIfDone(t *testing.T) {
+	src := &fakeSource{overview: exampleOverview()}
+	src.add(3, completed, "")
+	h := startHome(t, src, 100, 40)
+	h.moveTo("waiting")
+	h.m.update(keyPress("enter"))
+	h.press("r")
+	require.Contains(t, h.screen(), "Nothing to requeue")
+	h.press("y")
+	require.Empty(t, src.changed)
+}
+
+func TestLateMatchDoesntRunJobsAgain(t *testing.T) {
+	src := &fakeSource{}
+	src.add(20, discarded, "x")
+	h := start(t, src, 100, 24, ops.Filter{States: ops.FailedStates()})
+	h.press("A", "r")
+	batch := h.m.update(keyPress("y"))
+	late := h.m.update(keyPress("A"))()
+	h.send(batch())
+	for _, job := range src.jobs {
+		job.State = completed
+	}
+	src.changed = nil
+	h.send(late)
+	h.press("r", "y")
+	require.Empty(t, src.changed)
+}
+
+func TestConfirmingTakesTheWholeBreakdown(t *testing.T) {
+	src := &fakeSource{}
+	for _, state := range rivertype.JobStates() {
+		src.add(1, state, "x")
+	}
+	h := start(t, src, 40, 9, ops.Filter{})
+	h.press("A", "r")
+	require.NotContains(t, h.screen(), "y requeue")
+	h.press("y")
+	require.Empty(t, src.changed, "part of it is still out of sight")
+	h.press("pgdown")
+	require.Contains(t, h.screen(), "y requeue")
+	h.press("up", "y")
+	require.Len(t, src.changed, 6)
 }
 
 func TestPartialResults(t *testing.T) {

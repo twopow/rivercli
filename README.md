@@ -126,6 +126,10 @@ searching.
 Before anything changes, you see how many jobs are in each state and what will happen to
 them. The selection follows job IDs, so it stays put as new jobs arrive.
 
+A job that completed or was cancelled after you selected it isn't requeued, and the
+confirmation says how many there are. To run a completed job again, select it once the
+list shows it as completed.
+
 The number beside an error on the dashboard covers jobs still failed whose last attempt
 was in the past 24 hours. Opening it finds every failed job with that text, however
 old, so there can be more.

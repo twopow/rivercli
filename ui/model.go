@@ -57,7 +57,8 @@ type model struct {
 	detail *jobDetail
 	popup  popup
 
-	selected map[int64]struct{}
+	// the state each job had when it was selected
+	selected map[int64]rivertype.JobState
 	match    *matching
 
 	load    loading
@@ -107,7 +108,7 @@ func newModel(ctx context.Context, src source, options Options) *model {
 		store:     options.Settings,
 		home:      isEmpty(options.Filter),
 		filter:    options.Filter,
-		selected:  map[int64]struct{}{},
+		selected:  map[int64]rivertype.JobState{},
 	}
 	m.setTheme("")
 	m.loadSettings()

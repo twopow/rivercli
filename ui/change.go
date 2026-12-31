@@ -40,13 +40,15 @@ var (
 type confirmPopup struct {
 	scroller
 	change *change
-	ids    []int64
+	// the state each job had when it was picked, empty when it wasn't on screen
+	picked map[int64]rivertype.JobState
 	// what's known of a job confirmed on its own
 	job    *rivertype.JobRow
 	cancel context.CancelFunc
 	ready  bool
-	refs   []ops.JobRef
-	err    error
+	// the states now
+	refs []ops.JobRef
+	err  error
 }
 
 type lookupMsg struct {
@@ -59,25 +61,30 @@ func (m *model) confirm(change *change) tea.Cmd {
 	if m.running != nil {
 		return nil
 	}
-	var ids []int64
+	var picked map[int64]rivertype.JobState
 	switch {
 	case m.onDashboard():
 		m.say(toneInfo, "%s works on jobs. Press enter to open some, or tab.", change.verb)
 		return nil
 	case m.detail != nil:
-		ids = []int64{m.detail.id}
+		picked = map[int64]rivertype.JobState{m.detail.id: ""}
+		if job := m.detail.job; job != nil {
+			picked[job.ID] = job.State
+		}
 	case m.match != nil:
 		m.match.then = change
 		return nil
 	case len(m.selected) > 0:
-		ids = slices.Collect(maps.Keys(m.selected))
+		picked = maps.Clone(m.selected)
 	case m.list.current() != nil:
-		ids = []int64{m.list.current().ID}
+		job := m.list.current()
+		picked = map[int64]rivertype.JobState{job.ID: job.State}
 	default:
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, loadTimeout)
-	popup := &confirmPopup{change: change, ids: ids, cancel: cancel}
+	ids := slices.Collect(maps.Keys(picked))
+	popup := &confirmPopup{change: change, picked: picked, cancel: cancel}
 	if len(ids) == 1 {
 		popup.job = m.known(ids[0])
 	}
@@ -103,20 +110,27 @@ func (m *model) known(id int64) *rivertype.JobRow {
 
 func (p *confirmPopup) found(msg lookupMsg) {
 	p.ready, p.refs, p.err = msg.err == nil, msg.refs, msg.err
+	p.scroller = scroller{}
 }
 
 func (p *confirmPopup) affected() []ops.JobRef {
 	return slices.DeleteFunc(slices.Clone(p.refs), func(ref ops.JobRef) bool {
-		return p.change.outcome(ref.State) == ops.OutcomeSkipped
+		return p.change.outcome(ref.State) == ops.OutcomeSkipped || p.settled(ref)
 	})
+}
+
+// done or cancelled since it was picked, so requeueing it isn't what was asked
+func (p *confirmPopup) settled(ref ops.JobRef) bool {
+	return p.change == requeue && ref.State != p.picked[ref.ID] &&
+		(ref.State == rivertype.JobStateCompleted || ref.State == rivertype.JobStateCancelled)
 }
 
 func (p *confirmPopup) press(m *model, msg tea.KeyPressMsg) tea.Cmd {
 	switch key := msg.String(); key {
 	case "y", "Y":
-		if refs := p.affected(); len(refs) > 0 {
+		if refs := p.affected(); len(refs) > 0 && p.ended {
 			m.popup = nil
-			return m.start(p.change, p.ids, refs)
+			return m.start(p.change, p.picked, refs)
 		}
 	case "n", "N", "q", "esc":
 		p.cancel()
@@ -136,9 +150,11 @@ func (p *confirmPopup) view(m *model, width int) popupView {
 			view.lines = append(view.lines, ansi.Truncate(message, width, "…"))
 		}
 	}
-	subject := count(len(p.ids), "job")
-	if len(p.ids) == 1 {
-		subject = fmt.Sprintf("job %d", p.ids[0])
+	subject := count(len(p.picked), "job")
+	if len(p.picked) == 1 {
+		for id := range p.picked {
+			subject = fmt.Sprintf("job %d", id)
+		}
 	}
 	switch {
 	case p.err != nil:
@@ -152,32 +168,39 @@ func (p *confirmPopup) view(m *model, width int) popupView {
 	}
 
 	affected := len(p.affected())
-	if len(p.ids) > 1 && affected < len(p.ids) {
-		subject = fmt.Sprintf("%s of %s", number(affected), count(len(p.ids), "job"))
+	if len(p.picked) > 1 && affected < len(p.picked) {
+		subject = fmt.Sprintf("%s of %s", number(affected), count(len(p.picked), "job"))
 	}
 	if affected > 0 {
 		view.title = p.change.verb + " " + subject + "?"
-		view.footer = t.key.Render("y") + " " + strings.ToLower(p.change.verb) + "   " + t.key.Render("n") + " leave alone"
+		view.answer = t.key.Render("y") + " " + strings.ToLower(p.change.verb)
+		view.footer = t.key.Render("n") + " leave alone"
 	} else {
 		view.title = "Nothing to " + strings.ToLower(p.change.verb)
 	}
 
-	states := map[rivertype.JobState]int{}
+	states, settled := map[rivertype.JobState]int{}, map[rivertype.JobState]int{}
 	for _, ref := range p.refs {
-		states[ref.State]++
+		if p.settled(ref) {
+			settled[ref.State]++
+		} else {
+			states[ref.State]++
+		}
 	}
-	order := slices.Sorted(maps.Keys(states))
 	row := func(name string, n int, what string) string {
 		return pad(name, 10) + fmt.Sprintf("%7s", number(n)) + "  " + what
 	}
-	for _, state := range order {
+	for _, state := range slices.Sorted(maps.Keys(states)) {
 		line := row(string(state), states[state], p.change.effect(state))
 		if p.change == requeue && state == rivertype.JobStateCompleted {
 			line = t.warn.Render(line)
 		}
 		view.lines = append(view.lines, line)
 	}
-	if missing := len(p.ids) - len(p.refs); missing > 0 {
+	for _, state := range slices.Sorted(maps.Keys(settled)) {
+		view.lines = append(view.lines, row(string(state), settled[state], "since selected, left alone"))
+	}
+	if missing := len(p.picked) - len(p.refs); missing > 0 {
 		view.lines = append(view.lines, row("not found", missing, "deleted"))
 	}
 	return view
@@ -215,7 +238,7 @@ type changeMsg struct {
 	err     error
 }
 
-func (m *model) start(change *change, ids []int64, refs []ops.JobRef) tea.Cmd {
+func (m *model) start(change *change, picked map[int64]rivertype.JobState, refs []ops.JobRef) tea.Cmd {
 	slices.SortFunc(refs, func(a, b ops.JobRef) int { return cmp.Compare(a.ID, b.ID) })
 	m.running = &running{change: change, refs: refs}
 	// refs lacks what the confirmation said to leave alone
@@ -223,7 +246,7 @@ func (m *model) start(change *change, ids []int64, refs []ops.JobRef) tea.Cmd {
 	for _, ref := range refs {
 		affected[ref.ID] = true
 	}
-	for _, id := range ids {
+	for id := range picked {
 		if !affected[id] {
 			delete(m.selected, id)
 		}

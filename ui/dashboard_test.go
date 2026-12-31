@@ -148,7 +148,7 @@ func TestOpenFromDashboard(t *testing.T) {
 		"kind send_mail":                {Kinds: []string{"send_mail"}},
 	} {
 		h := startHome(t, &fakeSource{}, 100, 40)
-		h.m.selected[1] = struct{}{}
+		h.m.selected[1] = discarded
 		h.moveTo(key)
 		h.press("enter")
 		require.Equal(t, want, h.m.filter)

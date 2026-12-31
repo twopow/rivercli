@@ -10,21 +10,27 @@ import (
 type popup interface {
 	press(m *model, msg tea.KeyPressMsg) tea.Cmd
 	view(m *model, width int) popupView
-	at() *int
+	scrolled() *scroller
 }
 
 type popupView struct {
-	title  string
-	lines  []string
+	title string
+	lines []string
+	// the key that goes ahead, offered once every line has been on screen
+	answer string
 	footer string
 	// keep the focus line in sight instead of scrolling freely
 	follow bool
 	focus  int
 }
 
-type scroller struct{ offset int }
+type scroller struct {
+	offset int
+	// the last line has been on screen
+	ended bool
+}
 
-func (s *scroller) at() *int { return &s.offset }
+func (s *scroller) scrolled() *scroller { return s }
 
 func (s *scroller) scroll(key string) {
 	switch key {
@@ -168,13 +174,17 @@ func drawPopup(m *model, p popup) string {
 		}
 		lines = append(lines, strings.Split(ansi.Wrap(line, inner, " "), "\n")...)
 	}
-	offset, room := p.at(), max(height-edges, 1)
+	s, room := p.scrolled(), max(height-edges, 1)
 	if view.follow {
-		*offset = min(max(*offset, focus-room+1), focus)
+		s.offset = min(max(s.offset, focus-room+1), focus)
 	}
-	*offset = max(min(*offset, len(lines)-room), 0)
-	shown := lines[*offset:min(*offset+room, len(lines))]
+	s.offset = max(min(s.offset, len(lines)-room), 0)
+	shown := lines[s.offset:min(s.offset+room, len(lines))]
+	s.ended = s.ended || s.offset+room >= len(lines)
 	footer := view.footer
+	if view.answer != "" && s.ended {
+		footer = view.answer + "   " + footer
+	}
 	if len(shown) < len(lines) && !view.follow {
 		footer += "   " + t.key.Render("↑↓") + " scroll"
 	}

@@ -118,7 +118,7 @@ func (m *model) pressList(key string) tea.Cmd {
 			if _, ok := m.selected[job.ID]; ok {
 				delete(m.selected, job.ID)
 			} else {
-				m.selected[job.ID] = struct{}{}
+				m.selected[job.ID] = job.State
 			}
 			l.cursor = min(l.cursor+1, len(l.jobs)-1)
 		}
@@ -180,7 +180,7 @@ func (m *model) togglePage() {
 	missing := 0
 	for _, job := range m.list.jobs {
 		if _, ok := m.selected[job.ID]; !ok {
-			m.selected[job.ID] = struct{}{}
+			m.selected[job.ID] = job.State
 			missing++
 		}
 	}
@@ -233,7 +233,7 @@ func (m *model) matched(msg matchMsg) tea.Cmd {
 	}
 	clear(m.selected)
 	for _, ref := range msg.refs {
-		m.selected[ref.ID] = struct{}{}
+		m.selected[ref.ID] = ref.State
 	}
 	if len(msg.refs) == 0 {
 		m.say(toneInfo, "No jobs match.")

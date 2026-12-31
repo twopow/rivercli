@@ -444,8 +444,10 @@ func (s switching) unanswered() string {
 func (p *queuePopup) press(m *model, msg tea.KeyPressMsg) tea.Cmd {
 	switch key := msg.String(); key {
 	case "y", "Y":
-		m.popup = nil
-		return m.switchQueue(p.name, p.resume)
+		if p.ended {
+			m.popup = nil
+			return m.switchQueue(p.name, p.resume)
+		}
 	case "n", "N", "q", "esc":
 		m.popup = nil
 	default:
@@ -463,7 +465,8 @@ func (p *queuePopup) view(m *model, _ int) popupView {
 	return popupView{
 		title:  verb + " this queue?",
 		lines:  []string{clean(p.name), "", effect},
-		footer: key("y") + " " + strings.ToLower(verb) + "   " + key("n") + " leave alone",
+		answer: key("y") + " " + strings.ToLower(verb),
+		footer: key("n") + " leave alone",
 	}
 }
 
