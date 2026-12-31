@@ -1,9 +1,9 @@
 # Plan
 
-rivercli finds and manages River jobs from a script or a terminal UI, and embeds
-in a host application's own binary. The case to design for: a token expires, a
-pile of jobs fail with `401 Unauthorized`, and once it's fixed they are found by
-that error and requeued in one go.
+rivercli finds and manages River jobs from a script or a terminal UI, and can be
+embedded in a host application's own binary. The scenario every phase is judged on,
+called "the 401 case" below: bad credentials made many jobs fail, they now work, and
+an operator wants to find those jobs by their error and requeue them together.
 
 ## Phases
 
@@ -44,6 +44,8 @@ Rules for changes:
 - No prompts. `--yes` counts only on the command line, never from env or config.
 - Exit 3 when some jobs failed or weren't found. Skipped jobs and jobs whose state
   moved are reported on stderr but aren't failures.
+- `ops.Retry` and `ops.Cancel` can return results together with an error. Report the
+  results, which are committed, then the error, and exit 1.
 
 Accept when: `jobs retry --failed --error '401 Unauthorized'` changes nothing,
 the same with `--yes` requeues exactly the matches, `jobs list --ids ... | jobs
@@ -103,8 +105,8 @@ a visible message.
 ## Deferred
 
 - Embedding in a real host application. It will be a nested module under the host's
-  `cmd/`, so UI dependencies stay out of the host's own `go.mod`, reading the host's
-  config and replacing its current job UI. `examples/embed` stands in until then.
+  `cmd/`, so UI dependencies stay out of the host's own `go.mod`, and will read the
+  host's config. `examples/embed` stands in until then.
 - Publishing: remote repository, CI running `just check`, releases, Homebrew.
 
 ## Decisions
@@ -122,10 +124,16 @@ parses, opens its database, then calls `commands.Run(ctx, parsed, &commands.Env{
 and maps the error with `commands.ExitCode`. Parsing first means `--help` needs no
 database.
 
-**River version.** `go.mod` holds the oldest River supported, v0.42.0, where
-`Client.Schema()` arrived. Go picks the highest version required, so a newer floor
-would force every host's binary up to it. `just test-latest-river` covers the other
-end. Don't raise it casually.
+**Dependency versions.** `go.mod` holds the oldest River supported, v0.42.0, where
+`Client.Schema()` arrived, with Go 1.25 and the pgx, `x/sync` and `x/text` versions that
+River asks for. Go picks the highest version required, so newer floors would force every
+host's binary up to them. `go get` and `go mod tidy` never lower a version once it's in
+the file, so check `go.mod` after adding a dependency. `just test-latest-river` covers
+the other end.
+
+**Empty filter values are usage errors**, down to one element of a list, so an unset
+shell variable can't widen a filter. `commands.FilterFlags` enforces it through its flag
+types. Every command and the UI take their filters from it.
 
 **Schema.** Always from `Client.Schema()`, for our own SQL too. Empty means the
 connection's search path.
