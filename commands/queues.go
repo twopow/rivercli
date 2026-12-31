@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/alecthomas/kong"
+
 	"github.com/twopow/rivercli/internal/jobtext"
 	"github.com/twopow/rivercli/ops"
 )
@@ -53,6 +55,11 @@ type QueueTarget struct {
 	All  bool   `help:"Every queue."`
 }
 
+func (t *QueueTarget) BeforeReset(path *kong.Path) error {
+	commandLineOnly(path, &t.All)
+	return nil
+}
+
 func (t *QueueTarget) Validate() error {
 	switch {
 	case t.Name == ops.AllQueues:
@@ -60,7 +67,7 @@ func (t *QueueTarget) Validate() error {
 	case t.Name != "" && t.All:
 		return errors.New("give either a queue name or --all, not both")
 	case t.Name == "" && !t.All:
-		return errors.New("give a queue name or --all")
+		return errors.New("give a queue name or --all, on the command line")
 	}
 	return nil
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -104,53 +105,150 @@ func TestErrorsAreSafeToPrint(t *testing.T) {
 func runCommand(t *testing.T, db *pgtest.DB, option kong.Option, args ...string) (string, string, error) {
 	t.Helper()
 	var app struct{ Commands }
+	return runApp(t, db, &app, option, args...)
+}
+
+func runApp(t *testing.T, db *pgtest.DB, app any, option kong.Option, args ...string) (string, string, error) {
+	t.Helper()
 	var options []kong.Option
 	if option != nil {
 		options = append(options, option)
 	}
-	parser, err := kong.New(&app, options...)
+	parser, err := kong.New(app, options...)
 	require.NoError(t, err)
 	parsed, err := parser.Parse(args)
-	require.NoError(t, err)
+	if err != nil {
+		return "", "", err
+	}
 	var stdout, stderr bytes.Buffer
 	err = Run(t.Context(), parsed, &Env{Ops: ops.New(db.Pool, db.Client), Stdout: &stdout, Stderr: &stderr})
 	return stdout.String(), stderr.String(), err
 }
 
-func TestYesCountsOnlyOnTheCommandLine(t *testing.T) {
-	resolve := func(value bool) kong.Option {
+func TestWhatChangesCountsOnlyOnTheCommandLine(t *testing.T) {
+	config := func(contents string) kong.Option {
+		resolver, err := kong.JSON(strings.NewReader(contents))
+		require.NoError(t, err)
+		return kong.Resolvers(resolver)
+	}
+	// such as kong-yaml, which finds a flag by its command's path
+	every := func(value any) kong.Option {
 		return kong.Resolvers(kong.ResolverFunc(func(_ *kong.Context, _ *kong.Path, flag *kong.Flag) (any, error) {
-			if flag.Name == "yes" {
-				return value, nil
+			if slices.Contains([]string{"json", "ids", "limit"}, flag.Name) {
+				return nil, nil
 			}
-			return nil, nil
+			return value, nil
 		}))
 	}
-	t.Setenv("APP_YES", "true")
-	for name, option := range map[string]kong.Option{"env": kong.DefaultEnvars("APP"), "config": resolve(true)} {
+	type env map[string]string
+	for name, host := range map[string]struct {
+		env    env
+		option kong.Option
+	}{
+		"env": {
+			env{"APP_QUEUE": "default", "APP_FAILED": "true", "APP_YES": "true", "APP_ALL": "true"},
+			kong.DefaultEnvars("APP"),
+		},
+		"env for something else": {
+			env{"APP_STATE": "production", "APP_ERROR": "", "APP_KIND": ",", "APP_YES": "maybe", "APP_ALL": "x"},
+			kong.DefaultEnvars("APP"),
+		},
+		"config":                    {option: config(`{"queue": "default", "failed": true, "yes": true, "all": true}`)},
+		"config for something else": {option: config(`{"queue": {"schema": "jobs"}, "failed": [1], "yes": {}, "all": {"a": 1}}`)},
+		"true for every flag":       {option: every(true)},
+		"false for every flag":      {option: every(false)},
+	} {
 		t.Run(name, func(t *testing.T) {
+			for key, value := range host.env {
+				t.Setenv(key, value)
+			}
 			db := pgtest.New(t)
+			db.InsertQueue(t, "default")
+			completed := db.Insert(t, pgtest.Job{State: rivertype.JobStateCompleted})
+			discarded := db.Insert(t, pgtest.Job{State: rivertype.JobStateDiscarded})
+			other := db.Insert(t, pgtest.Job{State: rivertype.JobStateDiscarded, Queue: "other"})
 			o := ops.New(db.Pool, db.Client)
-			id := db.Insert(t, pgtest.Job{State: rivertype.JobStateDiscarded})
+
+			for _, args := range [][]string{
+				{"jobs", "retry"}, {"jobs", "retry", "--yes"}, {"jobs", "cancel"}, {"jobs", "cancel", "--yes"},
+				{"queues", "pause"}, {"queues", "resume"},
+			} {
+				_, _, err := runCommand(t, db, host.option, args...)
+				require.Equal(t, ExitUsage, ExitCode(err), args)
+				require.ErrorContains(t, err, "on the command line")
+			}
 			for _, verb := range []string{"retry", "cancel"} {
-				stdout, stderr, err := runCommand(t, db, option, "jobs", verb, "--failed")
+				stdout, stderr, err := runCommand(t, db, host.option, "jobs", verb, "--failed")
 				require.NoError(t, err)
-				require.Contains(t, stdout, "\twould_")
+				require.Contains(t, stdout, "\t2\twould_")
 				require.Contains(t, stderr, "nothing changed")
+			}
+			for id, want := range map[int64]rivertype.JobState{
+				completed: rivertype.JobStateCompleted, discarded: rivertype.JobStateDiscarded, other: rivertype.JobStateDiscarded,
+			} {
 				job, err := o.Get(t.Context(), id)
 				require.NoError(t, err)
-				require.Equal(t, rivertype.JobStateDiscarded, job.State)
+				require.Equal(t, want, job.State)
 			}
-			stdout, _, err := runCommand(t, db, option, "jobs", "retry", "--failed", "--yes")
+			queues, err := o.Queues(t.Context())
+			require.NoError(t, err)
+			require.Nil(t, queues[0].PausedAt)
+
+			stdout, _, err := runCommand(t, db, host.option, "jobs", "list")
+			require.NoError(t, err)
+			require.Equal(t, 3, strings.Count(stdout, "\n"))
+			stdout, _, err = runCommand(t, db, host.option, "jobs", "retry", "--queue", "other", "--yes")
 			require.NoError(t, err)
 			require.Equal(t, "discarded\t1\tretried\n", stdout)
+			stdout, _, err = runCommand(t, db, host.option, "jobs", "retry", strconv.FormatInt(discarded, 10))
+			require.NoError(t, err)
+			require.Equal(t, "discarded\t1\tretried\n", stdout)
+			_, stderr, err := runCommand(t, db, host.option, "queues", "pause", "default")
+			require.NoError(t, err)
+			require.Equal(t, "Paused queue \"default\".\n", stderr)
+			_, stderr, err = runCommand(t, db, host.option, "queues", "resume", "--all")
+			require.NoError(t, err)
+			require.Equal(t, "Resumed every queue.\n", stderr)
 		})
 	}
-	t.Run("config false allows ids", func(t *testing.T) {
-		db := pgtest.New(t)
-		id := db.Insert(t, pgtest.Job{State: rivertype.JobStateDiscarded})
-		stdout, _, err := runCommand(t, db, resolve(false), "jobs", "retry", strconv.FormatInt(id, 10))
-		require.NoError(t, err)
-		require.Equal(t, "discarded\t1\tretried\n", stdout)
-	})
+}
+
+func TestOtherHostShapesTakeFiltersOnlyFromTheCommandLine(t *testing.T) {
+	db := pgtest.New(t)
+	db.Insert(t, pgtest.Job{State: rivertype.JobStateDiscarded})
+	t.Setenv("APP_FAILED", "true")
+	var nested struct {
+		River struct{ Commands } `cmd:""`
+	}
+	var parts struct {
+		Jobs JobsCmd `cmd:""`
+	}
+	var field struct {
+		Work Commands `embed:""`
+	}
+	for name, test := range map[string]struct {
+		app  any
+		args []string
+	}{
+		"nested": {&nested, []string{"river", "jobs", "retry", "--yes"}},
+		"parts":  {&parts, []string{"jobs", "retry", "--yes"}},
+		"field":  {&field, []string{"jobs", "retry", "--yes"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := runApp(t, db, test.app, kong.DefaultEnvars("APP"), test.args...)
+			require.Equal(t, ExitUsage, ExitCode(err))
+			require.ErrorContains(t, err, "or a filter, on the command line")
+		})
+	}
+}
+
+func TestEnvStillSetsWhatOnlyChangesTheOutput(t *testing.T) {
+	db := pgtest.New(t)
+	for range 3 {
+		db.Insert(t, pgtest.Job{})
+	}
+	t.Setenv("APP_LIMIT", "2")
+	stdout, _, err := runCommand(t, db, kong.DefaultEnvars("APP"), "jobs", "list")
+	require.NoError(t, err)
+	require.Equal(t, 2, strings.Count(stdout, "\n"))
 }

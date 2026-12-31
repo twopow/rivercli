@@ -23,8 +23,8 @@ type JobsRetryCmd struct {
 	ChangeFlags
 }
 
-func (c *JobsRetryCmd) Run(ctx context.Context, parsed *kong.Context, env *Env) error {
-	return c.run(ctx, parsed, env, change{
+func (c *JobsRetryCmd) Run(ctx context.Context, env *Env) error {
+	return c.run(ctx, env, change{
 		verb: "retry", past: "Retried", outcome: ops.RetryOutcome, apply: env.Ops.Retry,
 	})
 }
@@ -33,8 +33,8 @@ type JobsCancelCmd struct {
 	ChangeFlags
 }
 
-func (c *JobsCancelCmd) Run(ctx context.Context, parsed *kong.Context, env *Env) error {
-	return c.run(ctx, parsed, env, change{
+func (c *JobsCancelCmd) Run(ctx context.Context, env *Env) error {
+	return c.run(ctx, env, change{
 		verb: "cancel", past: "Cancelled", outcome: ops.CancelOutcome, apply: env.Ops.Cancel,
 	})
 }
@@ -45,15 +45,23 @@ type ChangeFlags struct {
 	Yes bool `help:"Change every job that matches the filter. Without it, only show what would happen."`
 }
 
+func (c *ChangeFlags) BeforeReset(path *kong.Path) error {
+	commandLineOnly(path, &c.Yes)
+	return nil
+}
+
 func (c *ChangeFlags) Validate(parsed *kong.Context) error {
 	filtered := !c.Empty()
+	yesGiven := slices.ContainsFunc(parsed.Path, func(path *kong.Path) bool {
+		return path.Flag != nil && path.Flag.Target.Addr().Interface() == any(&c.Yes)
+	})
 	switch {
-	case len(c.IDs) > 0 && !c.Yes && onCommandLine(parsed, "yes"):
+	case len(c.IDs) > 0 && yesGiven && !c.Yes:
 		return errors.New("--yes=false has no effect on job IDs, which change at once")
 	case len(c.IDs) > 0 && filtered:
 		return errors.New("give either job IDs or a filter, not both")
 	case len(c.IDs) == 0 && !filtered:
-		return errors.New("give job IDs, - to read them from stdin, or a filter")
+		return errors.New("give job IDs, - to read them from stdin, or a filter, on the command line")
 	case len(c.IDs) > 1 && slices.Contains(c.IDs, JobArg{Stdin: true}):
 		return errors.New("- can't be combined with other job IDs")
 	}
@@ -93,7 +101,7 @@ type change struct {
 	apply      func(context.Context, []ops.JobRef) ([]ops.JobResult, error)
 }
 
-func (c *ChangeFlags) run(ctx context.Context, parsed *kong.Context, env *Env, change change) error {
+func (c *ChangeFlags) run(ctx context.Context, env *Env, change change) error {
 	if len(c.IDs) == 0 {
 		refs, err := env.Ops.Match(ctx, c.Filter())
 		if err != nil {
@@ -102,7 +110,7 @@ func (c *ChangeFlags) run(ctx context.Context, parsed *kong.Context, env *Env, c
 		if len(refs) == 0 {
 			return note(env, "No jobs match.")
 		}
-		if !c.Yes || !onCommandLine(parsed, "yes") {
+		if !c.Yes {
 			return change.dryRun(env, refs)
 		}
 		return change.run(ctx, env, refs, false)
@@ -122,13 +130,6 @@ func (c *ChangeFlags) run(ctx context.Context, parsed *kong.Context, env *Env, c
 		}
 	}
 	return change.run(ctx, env, refs, true)
-}
-
-// kong also fills flags from a host's env vars and config files
-func onCommandLine(parsed *kong.Context, name string) bool {
-	return slices.ContainsFunc(parsed.Path, func(path *kong.Path) bool {
-		return path.Flag != nil && path.Flag.Name == name && !path.Resolved
-	})
 }
 
 func readRefs(ctx context.Context, stdin io.Reader) ([]ops.JobRef, error) {

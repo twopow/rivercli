@@ -32,6 +32,24 @@ func (f FilterFlags) Empty() bool {
 	return !f.Failed && len(f.State) == 0 && len(f.Kind) == 0 && len(f.Queue) == 0 && f.Error == ""
 }
 
+// kong calls this before a host's env vars and config files can fill the flags,
+// which would pick jobs nobody named
+func (f *FilterFlags) BeforeReset(path *kong.Path) error {
+	commandLineOnly(path, &f.State, &f.Failed, &f.Kind, &f.Queue, &f.Error)
+	return nil
+}
+
+func commandLineOnly(path *kong.Path, targets ...any) {
+	// cloned, since the slice belongs to kong's model
+	path.Flags = slices.DeleteFunc(slices.Clone(path.Flags), func(flag *kong.Flag) bool {
+		if !slices.Contains(targets, flag.Target.Addr().Interface()) {
+			return false
+		}
+		flag.Envs, flag.Tag.Envs = nil, nil
+		return true
+	})
+}
+
 // these reject empty values, so an unset shell variable can't widen a filter
 type (
 	States []rivertype.JobState

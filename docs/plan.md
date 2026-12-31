@@ -41,7 +41,8 @@ Rules for changes:
   Completed jobs would run again, so the breakdown must make them visible.
 - By ID or stdin: runs at once. IDs and filters together are a usage error, and so
   is neither. Empty stdin is success with nothing done, never "match everything".
-- No prompts. `--yes` counts only on the command line, never from env or config.
+- No prompts. `--yes` and the filters count only on the command line, never from env or
+  config.
 - Exit 3 when some jobs failed or weren't found. Skipped jobs and jobs whose state
   moved are reported on stderr but aren't failures.
 - `ops.Retry` and `ops.Cancel` can return results together with an error. Report the
@@ -159,9 +160,15 @@ at a time, which a local pipe never splits even if `list` is killed. Over a netw
 as `ssh host rivercli jobs list --ids`, a cut is still possible. That's accepted:
 requiring a final newline would catch it, but break `printf 5 | rivercli jobs retry -`.
 
-**`--yes` must come from the command line.** Kong can fill flags from a host's env vars or
-config files, so the command looks for the flag in kong's parsed path and ignores any
-other source.
+**What picks the jobs or queues to change counts only on the command line**: `--yes`,
+`--all` and every filter, for `jobs list` and `ui` too, so a search means the same
+everywhere. Kong can fill flags from a host's env vars or config files, and an `APP_QUEUE`
+or a `queue` block meant for something else would otherwise pick jobs nobody named. The
+flag structs take these flags out of kong's reach in a `BeforeReset` hook, before it reads
+either source, so every host is covered and a value that wouldn't even parse is ignored
+too. The host's value is dropped without a word, since most often it was never meant for
+rivercli; a change left without a target is a usage error that says "on the command line".
+Flags that only shape the output, and `--refresh`, still take a host's values.
 
 **Change output.** Stdout gets one row per state and result: state, count, result. A dry
 run says `would_retry` where a real run says `retried`, so the two can't be confused.

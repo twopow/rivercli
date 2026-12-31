@@ -217,6 +217,12 @@ settings path you give it. So a host decides:
 - **Settings.** Without `UI.Settings`, the theme and refresh rate last until the UI
   closes. `ui.FileSettings` keeps them in a file of their own, and any
   `ui.SettingsStore` can keep them elsewhere.
+- **Flags from env vars and config files.** If your kong parser fills flags that way,
+  with `kong.DefaultEnvars`, `kong.Configuration` or a resolver, it can set `--limit`,
+  `--json`, `--ids` and `--refresh`. It can't set what picks the jobs or queues to
+  change: `--yes`, `--all` and the filters count only on the command line. Any other
+  value for them is ignored, as if it weren't there, so an `APP_QUEUE` or a `queue` block
+  of your own is safe, and `jobs retry --yes` without a filter stays a usage error.
 - **Color.** Set `Env.NoColor` yourself if you want to honor `NO_COLOR`.
 - **Logs.** River logs to stdout by default. Give the client a logger that writes
   elsewhere, and nowhere at all while the UI is open.
