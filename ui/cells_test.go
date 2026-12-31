@@ -17,9 +17,9 @@ import (
 
 var scripts = []string{
 	"กำลังโหลดข้อมูล", "ກຳລັງໂຫຼດຂໍ້ມູນ", "नमस्ते दुनिया क्षत्रिय", "ভাষা বাংলা ক্ষ", "தமிழ் மொழி கொ", "తెలుగు భాష", "ಕನ್ನಡ ಭಾಷೆ",
-	"മലയാളം ൎക", "ગુજરાતી", "ਪੰਜਾਬੀ", "සිංහල ශ්‍රී", "ភាសាខ្មែរ", "မြန်မာဘာသာ", "བོད་སྐད་", "العَرَبِيَّة", "עִבְרִית", "فارسی می‌خواهم",
+	"മലയാളം ൎക", "ગુજરાતી", "ਪੰਜਾਬੀ", "සිංහල ශ්\u200dරී", "ភាសាខ្មែរ", "မြန်မာဘာသာ", "བོད་སྐད་", "العَرَبِيَّة", "עִבְרִית", "فارسی می\u200cخواهم",
 	"한국어", "\u1112\u1161\u11ab", "\u1100\u1100\u1100", "\u115f\u1160", "ｶﾞｷﾞﾊﾟ", "日本語テキスト", "か\u3099", "e\u0301 Z\u0351\u036b\u0343",
-	"⚠️ 🏷️ 👍🏽 🇺🇸 🧑‍💻 1️⃣ ❤️‍🔥", "\u0301start", "a\u0600b", "\u302eq\u302f", "\U00016ff0", "ꦧꦱꦗꦮ", "ᬪᬵᬱᬩᬮᬶ", "𑀩𑁆𑀭𑀸𑀳𑁆𑀫𑀻", "ᠮᠣᠩᠭᠣᠯ",
+	"⚠️ 🏷️ 👍🏽 🇺🇸 🧑\u200d💻 1️⃣ ❤️\u200d🔥", "\u0301start", "a\u0600b", "\u302eq\u302f", "\U00016ff0", "ꦧꦱꦗꦮ", "ᬪᬵᬱᬩᬮᬶ", "𑀩𑁆𑀭𑀸𑀳𑁆𑀫𑀻", "ᠮᠣᠩᠭᠣᠯ",
 }
 
 func requireAgreement(t *testing.T, s, from string) {
@@ -48,7 +48,7 @@ func TestPlainWidths(t *testing.T) {
 			}
 		}
 	}
-	random := rand.New(rand.NewPCG(1, 2))
+	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // repeatable
 	corpus := []rune(strings.Join(scripts, ""))
 	for i := range 100_000 {
 		mixed := make([]rune, 6)
@@ -66,7 +66,7 @@ func TestPlainWidths(t *testing.T) {
 func TestPlainKeepsWhatItCan(t *testing.T) {
 	for from, want := range map[string]string{
 		"plain [red]": "plain [red]",
-		"⚠️ 🧑‍💻 👍🏽 🇺🇸 é": "⚠ 🧑💻 👍 US é",
+		"⚠️ 🧑\u200d💻 👍🏽 🇺🇸 é": "⚠ 🧑💻 👍 US é",
 		"กำ":                 "กํา",
 		"\u1112\u1161\u11ab": "한",
 		"ｶﾞ":                 "ｶ\u3099",
