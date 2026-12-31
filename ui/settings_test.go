@@ -158,6 +158,14 @@ func TestFileSettings(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, want, got)
 
+	dangling := filepath.Join(t.TempDir(), "dangling.json")
+	require.NoError(t, os.Symlink(filepath.Join("later", "settings.json"), dangling))
+	require.NoError(t, FileSettings(dangling).Save(t.Context(), want))
+	require.FileExists(t, filepath.Join(filepath.Dir(dangling), "later", "settings.json"))
+	resolved, err := os.Readlink(dangling)
+	require.NoError(t, err)
+	require.NotEmpty(t, resolved)
+
 	require.NoError(t, os.Chmod(path, 0o400))
 	if os.Geteuid() != 0 {
 		require.Error(t, store.Save(t.Context(), Settings{}))

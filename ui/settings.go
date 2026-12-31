@@ -34,6 +34,8 @@ func FileSettings(path string) SettingsStore { return fileSettings(path) }
 
 type fileSettings string
 
+const maxLinks = 40
+
 type settingsJSON struct {
 	Theme   string `json:"theme,omitempty"`
 	Refresh string `json:"refresh,omitempty"`
@@ -72,8 +74,16 @@ func (path fileSettings) Save(_ context.Context, settings Settings) (err error) 
 
 	target := string(path)
 	// renaming over a link would replace it
-	if resolved, err := filepath.EvalSymlinks(target); err == nil {
-		target = resolved
+	for range maxLinks {
+		link, err := os.Readlink(target)
+		if err != nil {
+			break
+		}
+		if !filepath.IsAbs(link) {
+			// not Join, which would take .. from the wrong side of a linked folder
+			link = filepath.Dir(target) + string(filepath.Separator) + link
+		}
+		target = link
 	}
 	// renaming would also get past a read-only file
 	if existing, err := os.OpenFile(target, os.O_WRONLY, 0); err == nil { //nolint:gosec // the host's own path
