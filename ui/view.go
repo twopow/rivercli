@@ -138,7 +138,7 @@ func (m *model) viewHints() string {
 	return line
 }
 
-func clean(s string) string { return text.Plain(text.Line(s)) }
+func clean(s string) string { return plain(text.Line(s)) }
 
 func pad(s string, width int) string {
 	s = ansi.Truncate(s, width, "…")

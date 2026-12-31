@@ -14,13 +14,13 @@ type theme struct {
 }
 
 func defaultTheme() theme {
-	plain := lipgloss.NewStyle()
-	color := func(c string) lipgloss.Style { return plain.Foreground(lipgloss.Color(c)) }
+	base := lipgloss.NewStyle()
+	color := func(c string) lipgloss.Style { return base.Foreground(lipgloss.Color(c)) }
 	return theme{
-		title:  plain.Bold(true),
-		dim:    plain.Faint(true),
-		header: plain.Bold(true),
-		cursor: plain.Reverse(true),
+		title:  base.Bold(true),
+		dim:    base.Faint(true),
+		header: base.Bold(true),
+		cursor: base.Reverse(true),
 		marked: color("6").Bold(true),
 		good:   color("2"),
 		bad:    color("1").Bold(true),

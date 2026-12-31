@@ -31,7 +31,7 @@ func (d *jobDetail) layout(m *model) {
 	const indent = "  "
 	var lines []string
 	block := func(prefix, body string) {
-		body = strings.ReplaceAll(text.Plain(text.Block(body)), "\t", "    ")
+		body = strings.ReplaceAll(plain(text.Block(body)), "\t", "    ")
 		for line := range strings.Lines(strings.Trim(body, "\n") + "\n") {
 			wrapped := ansi.Hardwrap(strings.TrimSuffix(line, "\n"), m.width-len(prefix), true)
 			for part := range strings.SplitSeq(wrapped, "\n") {
@@ -42,7 +42,7 @@ func (d *jobDetail) layout(m *model) {
 	section := func(title string) { lines = append(lines, "", m.theme.header.Render(title)) }
 
 	for _, field := range jobtext.Fields(d.job) {
-		value := ansi.Truncate(text.Plain(field.Value), m.width-16, "…")
+		value := ansi.Truncate(plain(field.Value), m.width-16, "…")
 		if field.Name == jobtext.StateField {
 			value = m.theme.states[d.job.State].Render(value)
 		}

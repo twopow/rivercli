@@ -10,8 +10,10 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/twopow/rivercli/internal/jobtext"
 	"github.com/twopow/rivercli/ops"
 )
 
@@ -39,6 +41,8 @@ type confirmPopup struct {
 	scroller
 	change *change
 	ids    []int64
+	// what's known of a job confirmed on its own
+	job    *rivertype.JobRow
 	cancel context.CancelFunc
 	ready  bool
 	refs   []ops.JobRef
@@ -71,12 +75,27 @@ func (m *model) confirm(change *change) tea.Cmd {
 	}
 	ctx, cancel := context.WithTimeout(m.ctx, loadTimeout)
 	popup := &confirmPopup{change: change, ids: ids, cancel: cancel}
+	if len(ids) == 1 {
+		popup.job = m.known(ids[0])
+	}
 	m.popup = popup
 	return func() tea.Msg {
 		defer cancel()
 		refs, err := m.src.Lookup(ctx, ids)
 		return lookupMsg{popup, refs, err}
 	}
+}
+
+func (m *model) known(id int64) *rivertype.JobRow {
+	if m.detail != nil {
+		return m.detail.job
+	}
+	for _, job := range m.list.jobs {
+		if job.ID == id {
+			return job
+		}
+	}
+	return nil
 }
 
 func (p *confirmPopup) found(msg lookupMsg) {
@@ -105,8 +124,14 @@ func (p *confirmPopup) press(m *model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (p *confirmPopup) view(t theme, _ int) popupView {
+func (p *confirmPopup) view(t theme, width int) popupView {
 	view := popupView{footer: t.key.Render("esc") + " close"}
+	if p.job != nil {
+		view.lines = append(view.lines, ansi.Truncate(clean(p.job.Kind), width, "…"))
+		if message := clean(jobtext.LatestError(p.job)); message != "" {
+			view.lines = append(view.lines, ansi.Truncate(message, width, "…"))
+		}
+	}
 	subject := count(len(p.ids), "job")
 	if len(p.ids) == 1 {
 		subject = fmt.Sprintf("job %d", p.ids[0])
@@ -114,11 +139,11 @@ func (p *confirmPopup) view(t theme, _ int) popupView {
 	switch {
 	case p.err != nil:
 		view.title = p.change.verb + " " + subject
-		view.lines = []string{t.bad.Render("Can't check the jobs, so nothing changed."), clean(p.err.Error())}
+		view.lines = append(view.lines, t.bad.Render("Can't check the jobs, so nothing changed."), clean(p.err.Error()))
 		return view
 	case !p.ready:
 		view.title = p.change.verb + " " + subject
-		view.lines = []string{"Checking their states…"}
+		view.lines = append(view.lines, "Checking…")
 		return view
 	}
 
@@ -171,14 +196,13 @@ func (c *change) effect(state rivertype.JobState) string {
 }
 
 type running struct {
-	change *change
-	// everything asked for, even what the confirmation said to leave alone
-	ids     []int64
+	change  *change
 	refs    []ops.JobRef
 	tried   int
 	results []ops.JobResult
 	// no batch in flight, so results are complete
 	stopped bool
+	err     error
 }
 
 type changeMsg struct {
@@ -189,7 +213,17 @@ type changeMsg struct {
 
 func (m *model) start(change *change, ids []int64, refs []ops.JobRef) tea.Cmd {
 	slices.SortFunc(refs, func(a, b ops.JobRef) int { return cmp.Compare(a.ID, b.ID) })
-	m.running = &running{change: change, ids: ids, refs: refs}
+	m.running = &running{change: change, refs: refs}
+	// refs lacks what the confirmation said to leave alone
+	affected := map[int64]bool{}
+	for _, ref := range refs {
+		affected[ref.ID] = true
+	}
+	for _, id := range ids {
+		if !affected[id] {
+			delete(m.selected, id)
+		}
+	}
 	m.status = status{}
 	return m.nextBatch()
 }
@@ -211,7 +245,7 @@ func (m *model) changed(msg changeMsg) tea.Cmd {
 		return m.nextBatch()
 	}
 	if m.quitting && (msg.err != nil || run.tried < len(run.refs)) {
-		run.stopped = true
+		run.stopped, run.err = true, msg.err
 		return tea.Quit
 	}
 	m.finish(run, msg.err)
@@ -225,12 +259,9 @@ func (m *model) finish(run *running, err error) {
 	m.running = nil
 	m.last = newReport(run, err)
 
-	for _, id := range run.ids {
-		delete(m.selected, id)
-	}
-	if len(run.ids) > 1 {
-		for _, id := range run.unchanged() {
-			m.selected[id] = struct{}{}
+	for _, result := range run.results {
+		if result.Outcome != ops.OutcomeFailed {
+			delete(m.selected, result.ID)
 		}
 	}
 
@@ -238,35 +269,10 @@ func (m *model) finish(run *running, err error) {
 	if m.last.trouble {
 		tone = toneBad
 	}
-	m.say(tone, "%s", m.last.summary)
+	m.say(tone, "%s", m.last.summary())
 	if m.last.trouble && m.popup == nil {
 		m.popup = m.last.popup(m.theme)
 	}
-}
-
-func (r *running) unchanged() []int64 {
-	handled := map[int64]bool{}
-	for _, result := range r.results {
-		handled[result.ID] = result.Outcome != ops.OutcomeFailed
-	}
-	var ids []int64
-	for _, ref := range r.refs {
-		if !handled[ref.ID] {
-			ids = append(ids, ref.ID)
-		}
-	}
-	return ids
-}
-
-func (r *running) changedCount() int {
-	n := 0
-	for _, result := range r.results {
-		switch result.Outcome {
-		case ops.OutcomeRetried, ops.OutcomeCancelled, ops.OutcomeCancelRequested:
-			n++
-		}
-	}
-	return n
 }
 
 func (r *running) progress() string {
@@ -275,25 +281,24 @@ func (r *running) progress() string {
 
 func (m *model) unfinished() error {
 	if run := m.running; run != nil {
-		known := "at least "
-		if run.stopped {
-			known = ""
+		r := newReport(run, run.err)
+		if !run.stopped {
+			return errors.New("stopped early, with a batch still running. Before it: " + r.outcome())
 		}
-		return fmt.Errorf("stopped early: %s %s%s of %s", strings.ToLower(run.change.done),
-			known, number(run.changedCount()), count(len(run.refs), "job"))
+		return errors.New("stopped early. " + r.outcome())
 	}
 	if m.quitting && m.last != nil && m.last.trouble {
-		return errors.New(m.last.summary)
+		return errors.New(m.last.outcome())
 	}
 	return nil
 }
 
 type report struct {
-	title, summary string
-	trouble        bool
-	err            error
-	groups         []string
-	failures       []string
+	title, counts string
+	trouble       bool
+	err           error
+	groups        []string
+	failures      []string
 }
 
 const maxFailures = 200
@@ -326,11 +331,11 @@ func newReport(run *running, err error) *report {
 	total := count(len(run.refs), "job")
 	switch {
 	case len(run.refs) == 1 && changed == 1:
-		r.summary = fmt.Sprintf("%s job %d.", run.change.done, run.refs[0].ID)
+		r.counts = fmt.Sprintf("%s job %d.", run.change.done, run.refs[0].ID)
 	case changed == len(run.refs):
-		r.summary = fmt.Sprintf("%s %s.", run.change.done, total)
+		r.counts = fmt.Sprintf("%s %s.", run.change.done, total)
 	default:
-		r.summary = fmt.Sprintf("%s %s of %s.", run.change.done, number(changed), total)
+		r.counts = fmt.Sprintf("%s %s of %s.", run.change.done, number(changed), total)
 	}
 	for _, part := range []struct {
 		outcome ops.Outcome
@@ -343,17 +348,30 @@ func newReport(run *running, err error) *report {
 		{ops.OutcomeSkipped, " %s skipped."},
 	} {
 		if n := outcomes[part.outcome]; n > 0 {
-			r.summary += fmt.Sprintf(part.format, number(n))
+			r.counts += fmt.Sprintf(part.format, number(n))
 		}
-	}
-	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			err = errors.New("no answer in time")
-		}
-		r.summary = "Stopped early. " + r.summary + " " + clean(err.Error())
 	}
 	r.trouble = err != nil || outcomes[ops.OutcomeFailed]+outcomes[ops.OutcomeNotFound] > 0
 	return r
+}
+
+func (r *report) summary() string {
+	if r.err == nil {
+		return r.counts
+	}
+	return "Stopped early. " + r.counts + " " + clean(r.err.Error())
+}
+
+// for after the screen is gone, so it has to say why
+func (r *report) outcome() string {
+	s := r.counts
+	if len(r.failures) > 0 {
+		s += " " + r.failures[0]
+	}
+	if r.err != nil {
+		s += " " + clean(r.err.Error())
+	}
+	return s
 }
 
 var outcomeNames = map[ops.Outcome]string{
@@ -363,7 +381,7 @@ var outcomeNames = map[ops.Outcome]string{
 	ops.OutcomeSkipped:         "skipped",
 	ops.OutcomeStateChanged:    "changed state meanwhile, left alone",
 	ops.OutcomeNotFound:        "not found",
-	ops.OutcomeFailed:          "failed, still selected",
+	ops.OutcomeFailed:          "failed",
 }
 
 func (r *report) popup(t theme) popup {

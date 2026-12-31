@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -67,10 +68,18 @@ func Run(ctx context.Context, o *ops.Ops, options Options) error {
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}
-	return errors.Join(m.unfinished(), err)
+	unfinished := m.unfinished()
+	if unfinished != nil && err != nil {
+		return fmt.Errorf("%w: %w", unfinished, err)
+	}
+	return cmp.Or(unfinished, err)
 }
 
 func isTerminal(stream any) bool {
-	file, ok := stream.(interface{ Fd() uintptr })
+	// bubble tea treats anything less as a plain stream
+	file, ok := stream.(interface {
+		io.ReadWriteCloser
+		Fd() uintptr
+	})
 	return ok && term.IsTerminal(int(file.Fd()))
 }

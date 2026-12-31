@@ -190,6 +190,7 @@ func (h *harness) check() {
 	require.LessOrEqual(h, len(lines), max(h.m.height, 1))
 	for _, line := range lines {
 		require.LessOrEqual(h, ansi.StringWidth(line), h.m.width, line)
+		requireAgreement(h.T, line, line)
 	}
 	require.NotContains(h, screen, "\x1b")
 }
@@ -201,7 +202,7 @@ var namedKeys = map[string]tea.Key{
 	"tab": {Code: tea.KeyTab}, "backspace": {Code: tea.KeyBackspace}, "delete": {Code: tea.KeyDelete},
 	"up": {Code: tea.KeyUp}, "down": {Code: tea.KeyDown}, "left": {Code: tea.KeyLeft}, "right": {Code: tea.KeyRight},
 	"home": {Code: tea.KeyHome}, "end": {Code: tea.KeyEnd}, "pgdown": {Code: tea.KeyPgDown},
-	"ctrl+c": {Code: 'c', Mod: tea.ModCtrl}, "ctrl+u": {Code: 'u', Mod: tea.ModCtrl}, "ctrl+w": {Code: 'w', Mod: tea.ModCtrl},
+	"ctrl+c": {Code: 'c', Mod: tea.ModCtrl}, "ctrl+u": {Code: 'u', Mod: tea.ModCtrl}, "ctrl+k": {Code: 'k', Mod: tea.ModCtrl}, "ctrl+w": {Code: 'w', Mod: tea.ModCtrl},
 }
 
 func keyPress(name string) tea.KeyPressMsg {
@@ -464,14 +465,14 @@ func TestQuitDuringChange(t *testing.T) {
 	h.send(batch())
 	require.True(t, h.quit)
 	require.Len(t, src.changed, 100)
-	require.EqualError(t, h.m.unfinished(), "stopped early: requeued 100 of 250 jobs")
+	require.EqualError(t, h.m.unfinished(), "stopped early. Requeued 100 of 250 jobs.")
 
 	h = start(t, src, 100, 20, ops.Filter{})
 	h.press("A", "r")
 	h.m.update(keyPress("y"))
 	h.press("ctrl+c", "ctrl+c")
 	require.True(t, h.quit)
-	require.EqualError(t, h.m.unfinished(), "stopped early: requeued at least 0 of 150 jobs")
+	require.EqualError(t, h.m.unfinished(), "stopped early, with a batch still running. Before it: Requeued 0 of 150 jobs.")
 }
 
 func TestRefreshErrors(t *testing.T) {
@@ -547,4 +548,63 @@ func TestTooSmall(t *testing.T) {
 	}
 	h.send(tea.WindowSizeMsg{Width: 100, Height: 20})
 	require.Contains(t, h.screen(), "Requeue job 3?")
+}
+
+func TestFailuresDontReselect(t *testing.T) {
+	for _, during := range [][]string{{"u"}, {"/", "t", "w", "o", "enter"}} {
+		src := &fakeSource{fail: map[int64]error{3: errors.New("conflict")}}
+		src.add(5, discarded, "one")
+		src.add(2, discarded, "two")
+		h := start(t, src, 100, 20, ops.Filter{Error: "one"})
+		h.press("A", "r")
+		batch := h.m.update(keyPress("y"))
+		h.press(during...)
+		require.Empty(t, h.m.selected)
+		h.send(batch())
+		require.Contains(t, h.screen(), "1 failed.")
+		require.Empty(t, h.m.selected)
+	}
+}
+
+func TestSingleFailureStaysSelected(t *testing.T) {
+	src := &fakeSource{fail: map[int64]error{1: errors.New("conflict")}}
+	src.add(1, discarded, "x")
+	h := start(t, src, 100, 20, ops.Filter{})
+	h.press("r", "y", "esc")
+	require.Empty(t, h.m.selected)
+	h.press("space", "r", "y")
+	require.Equal(t, []int64{1}, h.selected())
+}
+
+func TestQuitSaysWhatWentWrong(t *testing.T) {
+	quit := func(src *fakeSource, jobs int) error {
+		src.add(jobs, discarded, "x")
+		h := start(t, src, 100, 20, ops.Filter{})
+		h.press("A", "r")
+		batch := h.m.update(keyPress("y"))
+		h.press("ctrl+c")
+		h.send(batch())
+		require.True(t, h.quit)
+		return h.m.unfinished()
+	}
+	conflict := map[int64]error{7: errors.New("conflict")}
+	require.EqualError(t, quit(&fakeSource{stopAt: 50}, 250),
+		"stopped early. Requeued 50 of 250 jobs. connection [2Jlost")
+	require.EqualError(t, quit(&fakeSource{fail: conflict}, 250),
+		"stopped early. Requeued 99 of 250 jobs. 1 failed. Job 7: conflict")
+	require.EqualError(t, quit(&fakeSource{fail: conflict}, 50),
+		"Requeued 49 of 50 jobs. 1 failed. Job 7: conflict")
+	require.NoError(t, quit(&fakeSource{}, 50))
+}
+
+func TestConfirmingOneJobShowsWhichItIs(t *testing.T) {
+	src := &fakeSource{}
+	src.add(2, discarded, "boom")
+	h := start(t, src, 100, 20, ops.Filter{})
+	for _, open := range [][]string{{"r"}, {"space", "r"}, {"enter", "r"}} {
+		h.press(open...)
+		require.Regexp(t, `│ sync +│`, h.screen())
+		require.Regexp(t, `│ boom +│`, h.screen())
+		h.press("esc")
+	}
 }

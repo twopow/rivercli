@@ -79,7 +79,7 @@ func (in *input) cut(from int) {
 
 func (in *input) view(t theme, width int, focused bool) string {
 	shown := func(from, to int) string {
-		return text.Plain(strings.Map(func(r rune) rune {
+		return plain(strings.Map(func(r rune) rune {
 			if text.Unsafe(r) {
 				return '·'
 			}
@@ -101,6 +101,7 @@ func (in *input) view(t theme, width int, focused bool) string {
 	for from > 0 && ansi.StringWidth(shown(from-1, in.pos)) <= room {
 		from--
 	}
-	before := shown(from, in.pos)
+	before := unjoin(shown(from, in.pos), at)
+	at = unjoin(at, after)
 	return before + t.cursor.Render(at) + ansi.Truncate(after, room-ansi.StringWidth(before), "")
 }
