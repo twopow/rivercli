@@ -122,8 +122,10 @@ holds things no signature mentions.
 **Library rules.** No reading env vars, no output except to the writers given, no
 changing the process environment, no exiting. Only `cmd/rivercli` does those. So no
 `env:` tags on flags in `commands` or `ui/uicmd`. The UI gets the terminal's variables
-through `Env.Environ`, and leaves signals to the host's context. One exception isn't
-ours: if the UI panics, Bubble Tea restores the terminal and prints the trace to stderr.
+through `Env.Environ`, and leaves signals to the host's context. The exceptions are in
+the UI's dependencies: on a panic, Bubble Tea restores the terminal and prints the trace
+to stderr. It also reads `TEA_TRACE` and `TEA_DEBUG`, `x/ansi` reads
+`RUNEWIDTH_EASTASIAN`, and Lip Gloss reads the environment when imported.
 
 **Embedding commands.** A host embeds `commands.Commands` in its own kong struct,
 parses, opens its database, then calls `commands.Run(ctx, parsed, &commands.Env{...})`
@@ -216,7 +218,8 @@ compiler stops it from importing `internal/`.
 
 **UI pages are what fits on screen**, so "select this page" never picks a job that isn't
 visible. A page after the first is anchored to the ID above it, and new jobs only shift
-the first. Resizing changes the page size.
+the first. Resizing changes the page size but not the anchors already passed, so going
+back after shrinking the window can skip rows; going forward never does.
 
 **UI loads.** One at a time, each with a number, and only the newest one's answer is used.
 The next refresh is timed from the end of the last, so a slow query can't pile up.
@@ -227,15 +230,20 @@ requeueing it would run it again. It's visible in the form and can be unticked. 
 search clears the selection, so jobs no longer shown can't be requeued by surprise.
 
 **Confirming in the UI** takes `y` and nothing else, and only once the breakdown is on
-screen. Jobs it says will be left alone aren't sent. Pressing `r` or `c` while everything
-that matches is still being selected waits for that, then asks. Jobs that failed, or that
-an early stop didn't reach, stay selected for another try.
+screen. Jobs it says will be left alone aren't sent, and are unselected. Pressing `r` or `c` while everything
+that matches is still being selected waits for that, then asks. A job is
+unselected once it's handled, so ones that failed or weren't reached stay selected for
+another try, unless the user has unselected them meanwhile. Nothing is ever reselected.
 
 **Quitting during a change** is ctrl+c only. It finishes the current batch of 100, then
-exits 1 and says how many jobs were done.
+exits 1 and says how many jobs were done, with the first failure and any error.
 
-**Text in the UI** also loses variation selectors, joiners and skin tones, and flags
-become letters, since terminals disagree on their width. That's the UI only.
+**Text in the UI is simplified to a width every terminal agrees on.** Some terminals
+measure a whole cluster and others add up its characters, and a difference wraps rows
+and leaves stray cells behind. `plain` in `ui/cells.go` keeps only clusters where both
+come out the same. It drops joiners, variation selectors, skin tones and spacing vowel
+signs, so Indic text loses some vowels, and draws `?` where nothing else fits. That's
+the UI only; `jobs show` has the full text.
 
 ## Assumptions
 
