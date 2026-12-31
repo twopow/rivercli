@@ -78,6 +78,8 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	if dir, err := os.UserConfigDir(); err == nil {
 		app.UI.Settings = ui.FileSettings(filepath.Join(dir, "acme-jobs", "settings.json"))
 	}
+	// the commands e shows need the same database
+	app.UI.Command = []string{"acme-jobs", "--config=" + app.Config}
 	return commands.Run(ctx, parsed, &commands.Env{
 		Ops:     ops.New(pool, client),
 		Stdin:   stdin,

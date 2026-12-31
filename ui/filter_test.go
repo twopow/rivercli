@@ -20,6 +20,18 @@ func TestFilterFlags(t *testing.T) {
 		filterFlags(ops.Filter{States: []rivertype.JobState{inProgress, available}, Kinds: []string{"a,b", "c"}, Queues: []string{"-q"}, Error: "it's"}))
 }
 
+func TestShownCommandStartsLikeTheHosts(t *testing.T) {
+	for want, command := range map[string][]string{
+		"1 rivercli jobs list --failed":                     nil,
+		"1 acme '--config=my file.json' jobs list --failed": {"acme", "--config=my file.json"},
+	} {
+		m := newModel(t.Context(), &fakeSource{}, Options{Filter: ops.Filter{States: ops.FailedStates()}, Command: command})
+		h := open(t, m, 100, 24)
+		h.press("e")
+		require.Contains(t, h.screen(), want)
+	}
+}
+
 func TestSearchIsShownAsItIs(t *testing.T) {
 	require.Equal(t, "error contains “ 401  Unauthorized ”", describe(ops.Filter{Error: " 401  Unauthorized "}))
 	require.Equal(t, "error contains “a··b·”", describe(ops.Filter{Error: "a\r\nb\u202e"}))

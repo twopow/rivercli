@@ -77,55 +77,60 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	if err != nil {
 		return err
 	}
-	logs := riverLogs(parsed, stderr)
+	o, err := newOps(pool, schema, riverConfig(parsed, stderr))
+	if err != nil {
+		return err
+	}
+	env := app.prepare(parsed, o)
+	env.Stdin, env.Stdout, env.Stderr = stdin, stdout, stderr
+	return commands.Run(ctx, parsed, env)
+}
+
+func riverConfig(parsed *kong.Context, stderr io.Writer) river.Config {
+	// river logs to stdout by default
+	logs := stderr
+	if parsed.Command() == "ui" {
+		// it would draw over the UI
+		logs = io.Discard
+	}
+	return river.Config{Logger: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn}))}
+}
+
+func newOps(pool *pgxpool.Pool, schema schemaChoice, config river.Config) (*ops.Ops, error) {
 	newClient := func(schema string) (*river.Client[pgx.Tx], error) {
-		return river.NewClient(riverpgxv5.New(pool), &river.Config{
-			Schema: schema,
-			// river logs to stdout by default
-			Logger: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})),
-		})
+		own := config
+		own.Schema = schema
+		return river.NewClient(riverpgxv5.New(pool), &own)
 	}
 	client, err := newClient(schema.name)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	o := ops.New(pool, client)
 	if schema.unnamed {
 		unnamed, err := newClient("")
 		if err != nil {
-			return err
+			return nil, err
 		}
 		o.AlsoNotify(unnamed)
 	}
-	app.UI.Settings = settingsStore()
-	return commands.Run(ctx, parsed, &commands.Env{
+	return o, nil
+}
+
+func (app *cli) prepare(parsed *kong.Context, o *ops.Ops) *commands.Env {
+	// without a home directory, settings last until the UI closes
+	if dir, err := os.UserConfigDir(); err == nil {
+		app.UI.Settings = ui.FileSettings(filepath.Join(dir, "rivercli", "settings.json"))
+	}
+	if schemaOnCommandLine(parsed) {
+		app.UI.Command = []string{"rivercli", "--schema=" + app.Schema}
+	}
+	return &commands.Env{
 		Ops:     o,
-		Stdin:   stdin,
-		Stdout:  stdout,
-		Stderr:  stderr,
-		NoColor: noColor(),
+		NoColor: os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb",
 		Environ: os.Environ(),
-	})
-}
-
-func riverLogs(parsed *kong.Context, stderr io.Writer) io.Writer {
-	if parsed.Command() == "ui" {
-		// it would draw over the UI
-		return io.Discard
 	}
-	return stderr
 }
-
-// without a home directory, settings last until the UI closes
-func settingsStore() ui.SettingsStore {
-	dir, err := os.UserConfigDir()
-	if err != nil {
-		return nil
-	}
-	return ui.FileSettings(filepath.Join(dir, "rivercli", "settings.json"))
-}
-
-func noColor() bool { return os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" }
 
 func connect(ctx context.Context) (*pgxpool.Pool, error) {
 	url := os.Getenv("DATABASE_URL")

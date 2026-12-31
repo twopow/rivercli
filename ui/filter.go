@@ -86,10 +86,18 @@ func filterFlags(f ops.Filter) string {
 	return b.String()
 }
 
-const shellSafe = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./:,@%+"
+const shellSafe = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./:,@%+="
+
+func shellCommand(args []string) string {
+	quoted := make([]string, len(args))
+	for i, arg := range args {
+		quoted[i] = shellQuote(arg)
+	}
+	return strings.Join(quoted, " ")
+}
 
 func shellQuote(s string) string {
-	if s != "" && strings.Trim(s, shellSafe) == "" {
+	if s != "" && strings.Trim(s, shellSafe) == "" && s[0] != '=' {
 		return s
 	}
 	// what's drawn has to be exact, since it gets copied off the screen

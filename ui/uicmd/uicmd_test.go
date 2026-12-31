@@ -35,7 +35,7 @@ func TestOptions(t *testing.T) {
 	parsed := parse(t, &app, "ui", "--failed", "--state", "running", "--kind", "a,b", "--queue", "mail", "--error", "401", "--refresh", "7s")
 	app.UI.Settings = store
 	require.Equal(t, ui.Options{
-		Input: stdin, Output: stdout, Environ: []string{"TERM=dumb"}, NoColor: true, Settings: store, Command: "acme",
+		Input: stdin, Output: stdout, Environ: []string{"TERM=dumb"}, NoColor: true, Settings: store, Command: []string{"acme"},
 		Refresh: 7 * time.Second,
 		Filter: ops.Filter{
 			States: append([]rivertype.JobState{rivertype.JobStateRunning}, ops.FailedStates()...),
@@ -44,7 +44,7 @@ func TestOptions(t *testing.T) {
 	}, app.UI.options(parsed, env))
 
 	parsed = parse(t, &app, "ui")
-	require.Equal(t, ui.Options{Command: "acme", Settings: store}, app.UI.options(parsed, &commands.Env{}), "no refresh, so a saved one counts")
+	require.Equal(t, ui.Options{Command: []string{"acme"}, Settings: store}, app.UI.options(parsed, &commands.Env{}), "no refresh, so a saved one counts")
 }
 
 func TestOnlyTheRefreshComesFromTheEnvironment(t *testing.T) {
@@ -55,7 +55,7 @@ func TestOnlyTheRefreshComesFromTheEnvironment(t *testing.T) {
 		UI UI `cmd:""`
 	}
 	options := app.UI.options(parse(t, &app, "ui"), &commands.Env{})
-	require.Equal(t, ui.Options{Command: "acme", Refresh: 9 * time.Second}, options)
+	require.Equal(t, ui.Options{Command: []string{"acme"}, Refresh: 9 * time.Second}, options)
 }
 
 func TestCommandsBesideANestedUI(t *testing.T) {
@@ -68,6 +68,27 @@ func TestCommandsBesideANestedUI(t *testing.T) {
 		} `cmd:""`
 	}
 	parsed := parse(t, &app, "work", "river", "ui", "--failed")
-	require.Equal(t, "acme work river", app.Work.River.UI.options(parsed, &commands.Env{}).Command)
+	require.Equal(t, []string{"acme", "work", "river"}, app.Work.River.UI.options(parsed, &commands.Env{}).Command)
 	parse(t, &app, "work", "river", "jobs", "retry", "--failed")
+
+	app.Work.River.UI.Command = []string{"acme", "--config=b.json", "river"}
+	require.Equal(t, app.Work.River.UI.Command, app.Work.River.UI.options(parsed, &commands.Env{}).Command)
+}
+
+func TestCommandsBesideAUIUnderAnArgument(t *testing.T) {
+	var app struct {
+		Token string
+		Env   struct {
+			Name struct {
+				Name   string `arg:""`
+				Region struct {
+					Region *int `arg:""`
+					commands.Commands
+					UI UI `cmd:""`
+				} `arg:""`
+			} `arg:""`
+		} `cmd:""`
+	}
+	parsed := parse(t, &app, "--token", "secret", "env", "my prod", "7", "ui", "--failed")
+	require.Equal(t, []string{"acme", "env", "my prod", "7"}, app.Env.Name.Region.UI.options(parsed, &commands.Env{}).Command)
 }

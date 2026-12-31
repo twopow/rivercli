@@ -98,7 +98,7 @@ func newModel(ctx context.Context, src source, options Options) *model {
 	m := &model{
 		ctx:     ctx,
 		src:     src,
-		command: cmp.Or(options.Command, "rivercli"),
+		command: cmp.Or(shellCommand(options.Command), "rivercli"),
 		now:     time.Now,
 		after: func(d time.Duration, msg tea.Msg) tea.Cmd {
 			return tea.Tick(d, func(time.Time) tea.Msg { return msg })

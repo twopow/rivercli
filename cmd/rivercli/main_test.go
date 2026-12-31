@@ -162,34 +162,46 @@ func TestUINeedsATerminal(t *testing.T) {
 	require.Contains(t, stderr, "needs a terminal")
 }
 
+func parseArgs(t *testing.T, args ...string) (*cli, *kong.Context) {
+	t.Helper()
+	var app cli
+	parser, err := kong.New(&app, kong.Vars{"version": ""})
+	require.NoError(t, err)
+	parsed, err := parser.Parse(args)
+	require.NoError(t, err)
+	return &app, parsed
+}
+
 func TestRiverLogsStayOffTheUI(t *testing.T) {
-	for command, want := range map[string]string{"ui": "", "counts": "log", "jobs list": "log"} {
-		var app cli
-		parser, err := kong.New(&app, kong.Vars{"version": ""})
-		require.NoError(t, err)
-		parsed, err := parser.Parse(strings.Fields(command))
-		require.NoError(t, err)
+	for command, wanted := range map[string]bool{"ui": false, "counts": true, "jobs list": true} {
+		_, parsed := parseArgs(t, strings.Fields(command)...)
 		var stderr bytes.Buffer
-		_, err = riverLogs(parsed, &stderr).Write([]byte("log"))
-		require.NoError(t, err)
-		require.Equal(t, want, stderr.String(), command)
+		logger := riverConfig(parsed, &stderr).Logger
+		logger.Info("quiet")
+		logger.Warn("trouble")
+		require.NotContains(t, stderr.String(), "quiet")
+		require.Equal(t, wanted, strings.Contains(stderr.String(), "trouble"), command)
 	}
 }
 
-func TestSettingsStore(t *testing.T) {
+func TestSettingsAreKeptInTheUsersConfigFolder(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", home)
 	dir, err := os.UserConfigDir()
 	require.NoError(t, err)
-	require.NoError(t, settingsStore().Save(t.Context(), ui.Settings{Theme: "dark"}))
+	app, parsed := parseArgs(t, "ui")
+	app.prepare(parsed, nil)
+	require.NoError(t, app.UI.Settings.Save(t.Context(), ui.Settings{Theme: "dark"}))
 	saved, err := ui.FileSettings(filepath.Join(dir, "rivercli", "settings.json")).Load(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, "dark", saved.Theme)
 
 	t.Setenv("HOME", "")
 	t.Setenv("XDG_CONFIG_HOME", "")
-	require.Nil(t, settingsStore())
+	app, parsed = parseArgs(t, "ui")
+	app.prepare(parsed, nil)
+	require.Nil(t, app.UI.Settings)
 }
 
 func TestNoColor(t *testing.T) {
@@ -199,6 +211,22 @@ func TestNoColor(t *testing.T) {
 	}{{"", "xterm", false}, {"1", "xterm", true}, {"", "dumb", true}, {"", "", false}} {
 		t.Setenv("NO_COLOR", test.noColor)
 		t.Setenv("TERM", test.term)
-		require.Equal(t, test.want, noColor(), test)
+		app, parsed := parseArgs(t, "counts")
+		env := app.prepare(parsed, nil)
+		require.Equal(t, test.want, env.NoColor, test)
+		require.Contains(t, env.Environ, "TERM="+test.term)
 	}
+}
+
+func TestShownCommandsKeepTheSchema(t *testing.T) {
+	t.Setenv("RIVER_SCHEMA", "")
+	for _, args := range [][]string{{"--schema", "q 2", "ui"}, {"ui", "--schema=q 2"}} {
+		app, parsed := parseArgs(t, args...)
+		app.prepare(parsed, nil)
+		require.Equal(t, []string{"rivercli", "--schema=q 2"}, app.UI.Command)
+	}
+	t.Setenv("RIVER_SCHEMA", "q2")
+	app, parsed := parseArgs(t, "ui")
+	app.prepare(parsed, nil)
+	require.Empty(t, app.UI.Command, "the shell has it too")
 }

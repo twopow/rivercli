@@ -35,8 +35,8 @@ type Options struct {
 	Refresh time.Duration
 	// remembers what's picked inside the UI; nil forgets it at the end
 	Settings SettingsStore
-	// program name in the commands the UI shows; empty means rivercli
-	Command string
+	// what the commands the UI shows start with, one argument each; empty means rivercli
+	Command []string
 }
 
 // the client behind o mustn't log to the terminal while this runs
