@@ -56,3 +56,7 @@ func TestTruncate(t *testing.T) {
 		require.LessOrEqual(t, Width(got), tc.limit)
 	}
 }
+
+func TestPlain(t *testing.T) {
+	require.Equal(t, "⚠ 🧑💻 👍 US é [red]", Plain("⚠\ufe0f 🧑\u200d💻 👍🏽 🇺🇸 é [red]"))
+}

@@ -1,0 +1,163 @@
+package ui
+
+import (
+	"strconv"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/twopow/rivercli/internal/text"
+)
+
+// title, filter, status and hints
+const chromeHeight = 4
+
+func (m *model) bodyHeight() int { return m.height - chromeHeight }
+
+func (m *model) View() tea.View {
+	view := tea.NewView(m.render())
+	view.AltScreen = true
+	return view
+}
+
+func (m *model) render() string {
+	if m.width == 0 || m.height == 0 {
+		return ""
+	}
+	if m.tooSmall() {
+		lines := strings.Split(ansi.Hardwrap("Too small. Needs "+strconv.Itoa(minWidth)+"x"+strconv.Itoa(minHeight)+".", m.width, false), "\n")
+		return strings.Join(lines[:min(len(lines), m.height)], "\n")
+	}
+
+	var body []string
+	if m.detail != nil {
+		body = m.viewDetail()
+	} else {
+		body = m.viewList()
+	}
+	lines := append([]string{m.viewTitle(), m.theme.dim.Render(m.fit(m.viewSubtitle()))}, body...)
+	for len(lines) < m.height-2 {
+		lines = append(lines, "")
+	}
+	lines = append(lines, m.viewStatus(), m.viewHints())
+	screen := strings.Join(lines, "\n")
+	if m.popup == nil {
+		return screen
+	}
+
+	box := drawPopup(m.theme, m.popup, m.width, m.height)
+	x := max((m.width-lipgloss.Width(box))/2, 0)
+	y := max((m.height-lipgloss.Height(box))/2, 0)
+	layers := lipgloss.NewCompositor(lipgloss.NewLayer(screen), lipgloss.NewLayer(box).X(x).Y(y).Z(1))
+	return lipgloss.NewCanvas(m.width, m.height).Compose(layers).Render()
+}
+
+func (m *model) fit(s string) string { return ansi.Truncate(s, m.width, "…") }
+
+func (m *model) viewTitle() string {
+	left := m.theme.title.Render(clean(m.command)) + "  "
+	if m.detail != nil {
+		left += "job " + number64(m.detail.id)
+		if m.detail.gone {
+			left += "  " + m.theme.bad.Render("deleted, this is the last known state")
+		}
+	} else {
+		left += "page " + number(len(m.list.anchors)+1)
+		if m.list.more {
+			left += ", more after it"
+		}
+	}
+	if n := len(m.selected); n > 0 {
+		left += "  " + m.theme.marked.Render(number(n)+" selected")
+	}
+	right := ""
+	if !m.load.at.IsZero() {
+		right = m.theme.dim.Render(m.load.at.Local().Format("15:04:05"))
+	}
+	gap := m.width - ansi.StringWidth(left) - ansi.StringWidth(right)
+	if gap < 2 {
+		return m.fit(left)
+	}
+	return left + strings.Repeat(" ", gap) + right
+}
+
+func (m *model) viewSubtitle() string {
+	if d := m.detail; d != nil {
+		if hidden := len(d.lines) - d.offset - m.bodyHeight(); hidden > 0 {
+			return count(hidden, "more line") + " below"
+		}
+		return "end"
+	}
+	return describe(m.filter)
+}
+
+func (m *model) viewStatus() string {
+	switch {
+	case m.running != nil && m.quitting:
+		return m.theme.warn.Render(m.fit("Finishing the current batch, then quitting. ctrl+c quits now"))
+	case m.running != nil:
+		return m.theme.warn.Render(m.fit(m.running.progress()))
+	case m.match != nil:
+		return m.fit("Selecting everything that matches… u stops")
+	}
+	line := m.fit(m.status.text)
+	switch m.status.tone {
+	case toneGood:
+		return m.theme.good.Render(line)
+	case toneBad:
+		return m.theme.bad.Render(line)
+	default:
+		return line
+	}
+}
+
+func (m *model) viewHints() string {
+	if m.load.err != nil {
+		return m.theme.bad.Render(m.fit("Can't refresh, still trying: " + clean(m.load.err.Error())))
+	}
+	hints := [][2]string{
+		{"?", "help"}, {"q", "quit"}, {"/", "search"}, {"space", "select"}, {"A", "all"}, {"r", "requeue"}, {"c", "cancel"},
+		{"a", "page"}, {"f", "filter"}, {"enter", "open"}, {"e", "command"},
+	}
+	if m.detail != nil {
+		hints = [][2]string{{"?", "help"}, {"q", "quit"}, {"esc", "back"}, {"r", "requeue"}, {"c", "cancel"}, {"e", "command"}}
+	}
+	line := ""
+	for _, hint := range hints {
+		next := m.theme.key.Render(hint[0]) + " " + hint[1]
+		if line != "" {
+			next = "  " + next
+		}
+		if ansi.StringWidth(line+next) > m.width {
+			break
+		}
+		line += next
+	}
+	return line
+}
+
+func clean(s string) string { return text.Plain(text.Line(s)) }
+
+func pad(s string, width int) string {
+	s = ansi.Truncate(s, width, "…")
+	return s + strings.Repeat(" ", max(width-ansi.StringWidth(s), 0))
+}
+
+func number64(n int64) string { return strconv.FormatInt(n, 10) }
+
+func number(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
+func count(n int, noun string) string {
+	if n != 1 {
+		noun += "s"
+	}
+	return number(n) + " " + noun
+}

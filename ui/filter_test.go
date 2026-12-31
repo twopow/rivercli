@@ -1,0 +1,71 @@
+package ui
+
+import (
+	"os/exec"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/riverqueue/river/rivertype"
+	"github.com/stretchr/testify/require"
+
+	"github.com/twopow/rivercli/ops"
+)
+
+func TestFilterFlags(t *testing.T) {
+	require.Empty(t, filterFlags(ops.Filter{}))
+	require.Equal(t, ` --failed --error '401 Unauthorized'`,
+		filterFlags(ops.Filter{States: ops.FailedStates(), Error: "401 Unauthorized"}))
+	require.Equal(t, ` --state available,running --kind 'a\,b,c' --queue=-q --error 'it'\''s'`,
+		filterFlags(ops.Filter{States: []rivertype.JobState{inProgress, available}, Kinds: []string{"a,b", "c"}, Queues: []string{"-q"}, Error: "it's"}))
+}
+
+func TestShellQuote(t *testing.T) {
+	for _, value := range []string{"", "plain", "~", "a b", "it's", `back\slash`, "$HOME `id` !x", "*", "=x", "é 한", "new\nline\x1b[2J", "tab\t'q' \\", "\u202e"} {
+		bash := exec.CommandContext(t.Context(), "bash")
+		bash.Stdin = strings.NewReader("printf %s " + shellQuote(value))
+		got, err := bash.Output()
+		require.NoError(t, err)
+		require.Equal(t, value, string(got))
+	}
+}
+
+func TestSearchForm(t *testing.T) {
+	src := &fakeSource{}
+	src.add(3, discarded, "x")
+	h := start(t, src, 100, 24, ops.Filter{Kinds: []string{"a,b"}})
+
+	h.press("/")
+	require.Contains(t, h.screen(), "[x] retryable [x] discarded [ ] available")
+	h.write("oops")
+	h.press("esc")
+	require.Equal(t, ops.Filter{Kinds: []string{"a,b"}}, h.m.filter)
+
+	h.press("f")
+	require.Contains(t, h.screen(), "[ ] retryable [ ] discarded")
+	h.press("right", "space", "tab")
+	h.write(" , c,a\\,b")
+	h.press("tab")
+	h.write("default")
+	h.press("tab")
+	h.send(tea.PasteMsg{Content: "\n 50% _done_\x1b\r\nsecond line"})
+	h.press("enter")
+	require.Equal(t, ops.Filter{
+		States: []rivertype.JobState{discarded}, Kinds: []string{"a,b", "c"}, Queues: []string{"default"}, Error: "50% _done_",
+	}, h.m.filter)
+
+	h.press("/", "ctrl+u", "tab", "ctrl+u", "enter")
+	require.Equal(t, ops.Filter{Kinds: []string{"a,b", "c"}, Queues: []string{"default"}}, h.m.filter)
+	h.press("x")
+	require.True(t, isEmpty(h.m.filter))
+}
+
+func TestInput(t *testing.T) {
+	in := newInput("one two")
+	for _, key := range []string{"left", "x", "home", "delete", "end", "backspace", "ctrl+w"} {
+		in.press(keyPress(key))
+	}
+	require.Equal(t, "ne ", in.String())
+	in.press(tea.KeyPressMsg{Code: 'f', Mod: tea.ModAlt, Text: "f"})
+	require.Equal(t, "ne ", in.String())
+}

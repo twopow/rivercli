@@ -108,6 +108,10 @@ func TestUsageErrors(t *testing.T) {
 		{"queues", "pause", "*"},
 		{"queues", "pause", "a", "--all"},
 		{"queues", "resume"},
+		{"ui", "--error="},
+		{"ui", "--state", "broken"},
+		{"ui", "--refresh", "0s"},
+		{"ui", "--refresh", "10ms"},
 	} {
 		code, stdout, stderr := runCLI(t, args...)
 		require.Equal(t, commands.ExitUsage, code, args)
@@ -130,4 +134,12 @@ func TestDatabaseConfiguration(t *testing.T) {
 	require.Equal(t, commands.ExitFailure, code)
 	require.NotContains(t, stderr, "hunter2")
 	require.NotContains(t, stderr, "notaport")
+}
+
+func TestUINeedsATerminal(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://localhost/unused")
+	code, stdout, stderr := runCLI(t, "ui", "--failed", "--error", "401 Unauthorized")
+	require.Equal(t, commands.ExitFailure, code)
+	require.Empty(t, stdout)
+	require.Contains(t, stderr, "needs a terminal")
 }

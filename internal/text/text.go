@@ -78,3 +78,18 @@ func runeWidth(r rune) int {
 		return 1
 	}
 }
+
+// terminals disagree on how wide these make a cluster, which leaves stray cells behind
+func Plain(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case unicode.Is(unicode.Variation_Selector, r), unicode.Is(unicode.Cf, r):
+			return -1
+		case r >= 0x1F3FB && r <= 0x1F3FF:
+			return -1
+		case r >= 0x1F1E6 && r <= 0x1F1FF:
+			return 'A' + r - 0x1F1E6
+		}
+		return r
+	}, s)
+}

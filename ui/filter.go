@@ -1,0 +1,136 @@
+package ui
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/riverqueue/river/rivertype"
+
+	"github.com/twopow/rivercli/internal/text"
+	"github.com/twopow/rivercli/ops"
+)
+
+func isEmpty(f ops.Filter) bool {
+	return len(f.States) == 0 && len(f.Kinds) == 0 && len(f.Queues) == 0 && f.Error == ""
+}
+
+func uniqueStates(states []rivertype.JobState) []rivertype.JobState {
+	states = slices.Clone(states)
+	slices.Sort(states)
+	return slices.Compact(states)
+}
+
+func isFailed(states []rivertype.JobState) bool {
+	return slices.Equal(uniqueStates(states), uniqueStates(ops.FailedStates()))
+}
+
+func describe(f ops.Filter) string {
+	if isEmpty(f) {
+		return "all jobs"
+	}
+	var parts []string
+	if f.Error != "" {
+		parts = append(parts, "error contains "+quote(clean(f.Error)))
+	}
+	switch {
+	case isFailed(f.States):
+		parts = append(parts, "failed")
+	case len(f.States) > 0:
+		parts = append(parts, "state "+joinStates(f.States, " or "))
+	}
+	if len(f.Kinds) > 0 {
+		parts = append(parts, "kind "+clean(strings.Join(f.Kinds, " or ")))
+	}
+	if len(f.Queues) > 0 {
+		parts = append(parts, "queue "+clean(strings.Join(f.Queues, " or ")))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func quote(s string) string { return "“" + s + "”" }
+
+func joinStates(states []rivertype.JobState, separator string) string {
+	var names []string
+	for _, state := range uniqueStates(states) {
+		names = append(names, string(state))
+	}
+	return strings.Join(names, separator)
+}
+
+func filterFlags(f ops.Filter) string {
+	var b strings.Builder
+	add := func(name, value string) {
+		separator := " "
+		if strings.HasPrefix(value, "-") {
+			separator = "="
+		}
+		b.WriteString(" --" + name + separator + shellQuote(value))
+	}
+	switch {
+	case isFailed(f.States):
+		b.WriteString(" --failed")
+	case len(f.States) > 0:
+		add("state", joinStates(f.States, ","))
+	}
+	if len(f.Kinds) > 0 {
+		add("kind", joinNames(f.Kinds))
+	}
+	if len(f.Queues) > 0 {
+		add("queue", joinNames(f.Queues))
+	}
+	if f.Error != "" {
+		add("error", f.Error)
+	}
+	return b.String()
+}
+
+const shellSafe = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./:,@%+"
+
+func shellQuote(s string) string {
+	if s != "" && strings.Trim(s, shellSafe) == "" {
+		return s
+	}
+	if !strings.ContainsFunc(s, func(r rune) bool { return text.Unsafe(r) || !unicode.IsPrint(r) }) {
+		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	}
+	var b strings.Builder
+	b.WriteString("$'")
+	for _, r := range s {
+		switch {
+		case r == '\'' || r == '\\':
+			b.WriteString(`\` + string(r))
+		case text.Unsafe(r) || !unicode.IsPrint(r):
+			for _, octet := range []byte(string(r)) {
+				_, _ = fmt.Fprintf(&b, `\%03o`, octet)
+			}
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String() + "'"
+}
+
+// the same escaping as the command line's --kind and --queue
+func joinNames(names []string) string {
+	escaped := make([]string, len(names))
+	for i, name := range names {
+		escaped[i] = strings.ReplaceAll(name, ",", `\,`)
+	}
+	return strings.Join(escaped, ",")
+}
+
+func splitNames(s string) []string {
+	var names []string
+	add := func(name string) {
+		if name = strings.TrimSpace(name); name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	const comma = "\x00"
+	for name := range strings.SplitSeq(strings.ReplaceAll(s, `\,`, comma), ",") {
+		add(strings.ReplaceAll(name, comma, ","))
+	}
+	return names
+}

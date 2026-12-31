@@ -21,12 +21,14 @@ const (
 
 type Env struct {
 	Ops *ops.Ops
-	// read only when a command is given - for its IDs
+	// read only by the UI, and when a command is given - for its IDs
 	Stdin io.Reader
 	// aligned, truncated and colored only when it's a terminal
 	Stdout  io.Writer
 	Stderr  io.Writer
 	NoColor bool
+	// the terminal's variables, such as TERM and COLORTERM, for the UI; empty assumes a 256 color xterm
+	Environ []string
 }
 
 type Commands struct {

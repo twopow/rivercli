@@ -1,0 +1,190 @@
+package ui
+
+import (
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+type popup interface {
+	press(m *model, msg tea.KeyPressMsg) tea.Cmd
+	view(t theme, width int) popupView
+	at() *int
+}
+
+type popupView struct {
+	title  string
+	lines  []string
+	footer string
+	// keep the focus line in sight instead of scrolling freely
+	follow bool
+	focus  int
+}
+
+type scroller struct{ offset int }
+
+func (s *scroller) at() *int { return &s.offset }
+
+func (s *scroller) scroll(key string) {
+	switch key {
+	case "up", "k":
+		s.offset--
+	case "down", "j":
+		s.offset++
+	case "pgup":
+		s.offset -= 10
+	case "pgdown", "space":
+		s.offset += 10
+	case "home", "g":
+		s.offset = 0
+	}
+}
+
+type textPopup struct {
+	scroller
+	title string
+	lines []string
+}
+
+func (p *textPopup) press(m *model, msg tea.KeyPressMsg) tea.Cmd {
+	switch key := msg.String(); key {
+	case "esc", "q", "enter":
+		m.popup = nil
+	default:
+		p.scroll(key)
+	}
+	return nil
+}
+
+func (p *textPopup) view(t theme, _ int) popupView {
+	return popupView{title: p.title, lines: p.lines, footer: t.key.Render("esc") + " close"}
+}
+
+func helpLines(t theme) []string {
+	var lines []string
+	for _, item := range [][2]string{
+		{"/", "search errors of failed jobs"},
+		{"f", "filter by state, kind or queue"},
+		{"x", "clear the filters"},
+		{"", ""},
+		{"space", "select or unselect a job"},
+		{"a", "select or unselect this page"},
+		{"A", "select everything that matches"},
+		{"u", "unselect everything"},
+		{"", ""},
+		{"r", "requeue the selection or current job"},
+		{"c", "cancel the selection or current job"},
+		{"m", "show the last result in full"},
+		{"", ""},
+		{"enter", "open a job"},
+		{"esc", "go back, or dismiss a message"},
+		{"up down", "move, or k j"},
+		{"left right", "change page, or h l"},
+		{"g G", "first page, last row"},
+		{"", ""},
+		{"e", "show this search as a command"},
+		{"ctrl+r", "refresh now"},
+		{"q", "quit"},
+	} {
+		lines = append(lines, t.key.Render(pad(item[0], 12))+item[1])
+	}
+	return lines
+}
+
+type commandPopup struct {
+	scroller
+	commands []string
+}
+
+func newCommandPopup(m *model) *commandPopup {
+	name := clean(m.command)
+	if m.detail != nil {
+		return &commandPopup{commands: []string{name + " jobs show " + number64(m.detail.id)}}
+	}
+	flags := filterFlags(m.filter)
+	p := &commandPopup{commands: []string{name + " jobs list" + flags}}
+	if flags != "" {
+		p.commands = append(p.commands, name+" jobs retry"+flags, name+" jobs cancel"+flags)
+	}
+	return p
+}
+
+func (p *commandPopup) press(m *model, msg tea.KeyPressMsg) tea.Cmd {
+	switch key := msg.String(); key {
+	case "esc", "q", "enter":
+		m.popup = nil
+	case "1", "2", "3":
+		if i := int(key[0] - '1'); i < len(p.commands) {
+			m.popup = nil
+			m.say(toneInfo, "Sent to the clipboard, if this terminal allows it.")
+			return tea.SetClipboard(p.commands[i])
+		}
+	default:
+		p.scroll(key)
+	}
+	return nil
+}
+
+func (p *commandPopup) view(t theme, _ int) popupView {
+	view := popupView{
+		title:  "The same as a command",
+		footer: t.key.Render("1") + " to " + t.key.Render(number(len(p.commands))) + " copy   " + t.key.Render("esc") + " close",
+	}
+	if len(p.commands) == 1 {
+		view.footer = t.key.Render("1") + " copy   " + t.key.Render("esc") + " close"
+	}
+	for i, command := range p.commands {
+		if i > 0 {
+			view.lines = append(view.lines, "")
+		}
+		view.lines = append(view.lines, t.key.Render(number(i+1))+" "+command)
+	}
+	if len(p.commands) > 1 {
+		view.lines = append(view.lines, "", "Retry and cancel only change jobs with --yes.")
+	}
+	return view
+}
+
+func drawPopup(t theme, p popup, width, height int) string {
+	const sides, edges = 4, 5
+	inner := min(width-sides, 76)
+	view := p.view(t, inner)
+
+	var lines []string
+	focus := 0
+	for i, line := range view.lines {
+		if i == view.focus {
+			focus = len(lines)
+		}
+		lines = append(lines, strings.Split(ansi.Wrap(line, inner, " "), "\n")...)
+	}
+	offset, room := p.at(), max(height-edges, 1)
+	if view.follow {
+		*offset = min(max(*offset, focus-room+1), focus)
+	}
+	*offset = max(min(*offset, len(lines)-room), 0)
+	shown := lines[*offset:min(*offset+room, len(lines))]
+	footer := view.footer
+	if len(shown) < len(lines) && !view.follow {
+		footer += "   " + t.key.Render("↑↓") + " scroll"
+	}
+
+	content := append(append([]string{t.title.Render(view.title)}, shown...), footer)
+	box := 0
+	for i, line := range content {
+		content[i] = ansi.Truncate(line, inner, "…")
+		box = max(box, ansi.StringWidth(content[i]))
+	}
+	var b strings.Builder
+	side := t.border.Render("│")
+	b.WriteString(t.border.Render("╭" + strings.Repeat("─", box+2) + "╮"))
+	for i, line := range content {
+		if i == len(content)-1 {
+			b.WriteString("\n" + t.border.Render("├"+strings.Repeat("─", box+2)+"┤"))
+		}
+		b.WriteString("\n" + side + " " + pad(line, box) + " " + side)
+	}
+	b.WriteString("\n" + t.border.Render("╰"+strings.Repeat("─", box+2)+"╯"))
+	return b.String()
+}

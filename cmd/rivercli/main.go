@@ -18,6 +18,7 @@ import (
 
 	"github.com/twopow/rivercli/commands"
 	"github.com/twopow/rivercli/ops"
+	"github.com/twopow/rivercli/ui/uicmd"
 )
 
 var version string
@@ -27,6 +28,7 @@ type cli struct {
 	Version kong.VersionFlag `help:"Print the version and exit."`
 
 	commands.Commands
+	UI uicmd.UI `cmd:"" help:"Find, inspect, retry and cancel jobs in a terminal UI."`
 }
 
 func main() {
@@ -68,10 +70,15 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		return err
 	}
 	defer pool.Close()
+	logs := stderr
+	if parsed.Command() == "ui" {
+		// it would draw over the UI
+		logs = io.Discard
+	}
 	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
 		Schema: app.Schema,
 		// river logs to stdout by default
-		Logger: slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn})),
+		Logger: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})),
 	})
 	if err != nil {
 		return err
@@ -82,6 +89,7 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		Stdout:  stdout,
 		Stderr:  stderr,
 		NoColor: os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb",
+		Environ: os.Environ(),
 	})
 }
 
