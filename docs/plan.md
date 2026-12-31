@@ -16,13 +16,13 @@ a throwaway Postgres.
 The `ops` package with its Postgres tests, tooling, and a thin slice through
 `commands` and `cmd/rivercli`: `jobs list`.
 
-### 2. Commands and embedding
+### 2. Commands and embedding (done)
 
 Scope:
 
 - `jobs list`: add `--json` (one object per line) and `--ids` (bare IDs). Align,
-  color and truncate only when stdout is a terminal; otherwise keep the current
-  tab-separated format. Honor `NO_COLOR` in the standalone command.
+  color and truncate only when stdout is a terminal; otherwise print tab-separated
+  columns. Honor `NO_COLOR` in the standalone command.
 - `jobs show ID`: every field, arguments, and every attempt's error and trace.
   `--json` too.
 - `jobs retry` and `jobs cancel`, by ID arguments, by filter, or by IDs on stdin
@@ -61,7 +61,8 @@ Scope:
 - `ui` package on Bubble Tea v2 (`charm.land/bubbletea/v2`) over `ops`, started as
   `ui.Run(ctx, ops, ui.Options{...})`. It takes its input, output, starting filter
   and refresh interval as options.
-- The kong command is `ui/uicmd`, which embeds `commands.FilterFlags`. A host that
+- The kong command is `ui/uicmd`, which embeds `commands.FilterFlags`, whose `Empty`
+  says whether a filter was given. A host that
   only wants `ops` or `commands` never compiles Bubble Tea. The standalone command
   and the example both add it.
 - Job list with auto refresh, paging, error search and the other filters, and a job
@@ -135,6 +136,23 @@ the other end.
 shell variable can't widen a filter. `commands.FilterFlags` enforces it through its flag
 types. Every command and the UI take their filters from it.
 
+**IDs accept any state.** With `jobs list --ids | jobs retry -`, a job that completes in
+between runs again. That's accepted, since a bare ID carries no state; the filter form
+rechecks it. An invalid ID on stdin is a usage error and nothing is changed.
+
+**`--yes` must come from the command line.** Kong can fill flags from a host's env vars or
+config files, so the command looks for the flag in kong's parsed path and ignores any
+other source.
+
+**Change output.** Stdout gets one row per state and result: state, count, result. A dry
+run says `would_retry` where a real run says `retried`, so the two can't be confused.
+Notes about single jobs go to stderr. There is no `--json` for changes.
+
+**Terminal output.** `commands` checks for itself whether `Env.Stdout` is a terminal, and
+only then adds headers, color, alignment and truncation. `Env.NoColor` turns color off;
+reading `NO_COLOR` is up to the binary. `counts` prints a table in a terminal and one
+number per line otherwise.
+
 **Schema.** Always from `Client.Schema()`, for our own SQL too. Empty means the
 connection's search path.
 
@@ -164,15 +182,19 @@ silently cut short.
 
 **Untrusted text.** Kinds, queues, arguments and errors are printed literally with
 control and bidirectional characters removed. `internal/text.Line` does it for one
-line; multi-line output needs a sibling that keeps newlines. JSON output
-keeps the full value, but must write those characters as `\u` escapes; Go's encoder
-leaves DEL, C1 and bidirectional ones raw.
+line and `text.Block` for several, which `jobs show` indents so a job's text can't pass
+for a field. JSON output keeps the full value and writes those characters as `\u`
+escapes, since Go's encoder leaves DEL, C1 and bidirectional ones raw.
 
 **Connection.** The standalone command takes `DATABASE_URL` or the libpq variables.
 There is no flag for it, since arguments show in the process list. The connection
 string is never printed, including in pgx's parse errors.
 
-**Exit codes.** 0 success, 1 failure, 2 bad usage, 3 partly done (from phase 2).
+**Exit codes.** 0 success, 1 failure, 2 bad usage, 3 some jobs failed or weren't
+found. An error that stops a change early is 1, even when part of it was committed.
+
+**The example's module path** is `example.com/acme`, outside this repo's path, so the
+compiler stops it from importing `internal/`.
 
 ## Assumptions
 
