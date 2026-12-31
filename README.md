@@ -215,6 +215,10 @@ err := commands.Run(ctx, parsed, &commands.Env{
 os.Exit(commands.ExitCode(err))
 ```
 
+To keep them under a command of your own, put both fields in that command's struct
+instead. The UI's `e` key shows commands with whatever leads to it, such as
+`acme river jobs list`.
+
 rivercli's own code never reads env vars, exits, or writes anywhere but `Env` and the
 settings path you give it. So a host decides:
 
