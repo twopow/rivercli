@@ -142,7 +142,8 @@ func (o *Ops) Match(ctx context.Context, filter Filter) ([]JobRef, error) {
 		for i, state := range filter.States {
 			states[i] = string(state)
 		}
-		where = append(where, "state = any(@states::text[]::"+o.qualify("river_job_state")+"[])")
+		// a cast from text would hide the states from the planner, and so the index
+		where = append(where, "state = any(@states)")
 		args["states"] = states
 	}
 	if len(filter.Kinds) > 0 {

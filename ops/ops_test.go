@@ -1,10 +1,13 @@
 package ops_test
 
 import (
+	"context"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
@@ -87,6 +90,55 @@ func TestFilterIsTheSameForListAndMatch(t *testing.T) {
 		_, err = o.Match(t.Context(), filter)
 		require.ErrorContains(t, err, `unknown job state "broken"`)
 	})
+}
+
+type recorder struct {
+	sql  string
+	args []any
+}
+
+func (r *recorder) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	r.sql, r.args = data.SQL, data.Args
+	return ctx
+}
+
+func (r *recorder) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func TestMatchFindsFewFailedJobsThroughAnIndex(t *testing.T) {
+	db, _ := setup(t)
+	for _, sql := range []string{
+		"insert into " + db.Table("river_job") + " (state, kind, args, max_attempts, finalized_at)" +
+			" select 'completed', 'bulk', '{}', 25, now() from generate_series(1, 3000)",
+		"insert into " + db.Table("river_job") + " (state, kind, args, max_attempts, finalized_at)" +
+			" select 'discarded', 'bulk', '{}', 25, now() from generate_series(1, 5)",
+		"analyze " + db.Table("river_job"),
+	} {
+		_, err := db.Pool.Exec(t.Context(), sql)
+		require.NoError(t, err)
+	}
+	for _, mode := range []pgx.QueryExecMode{
+		pgx.QueryExecModeCacheStatement, pgx.QueryExecModeExec, pgx.QueryExecModeSimpleProtocol,
+	} {
+		t.Run(mode.String(), func(t *testing.T) {
+			config, err := pgxpool.ParseConfig(db.URL)
+			require.NoError(t, err)
+			config.ConnConfig.DefaultQueryExecMode = mode
+			seen := &recorder{}
+			config.ConnConfig.Tracer = seen
+			pool, err := pgxpool.NewWithConfig(t.Context(), config)
+			require.NoError(t, err)
+			defer pool.Close()
+			refs, err := ops.New(pool, db.Client).Match(t.Context(), ops.Filter{States: ops.FailedStates()})
+			require.NoError(t, err)
+			require.Len(t, refs, 5)
+
+			rows, err := pool.Query(t.Context(), "explain "+seen.sql, seen.args...)
+			require.NoError(t, err)
+			lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+			require.NoError(t, err)
+			require.Contains(t, strings.Join(lines, "\n"), "Index Cond: (state = ANY")
+		})
+	}
 }
 
 func TestListPages(t *testing.T) {
