@@ -3,6 +3,7 @@ package commands
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"math"
 	"regexp"
 	"slices"
@@ -39,6 +40,37 @@ func TestTerminalTable(t *testing.T) {
 	}, "\n"), b.String())
 	for line := range strings.Lines(b.String()) {
 		require.LessOrEqual(t, text.Width(strings.TrimSuffix(line, "\n")), 30)
+	}
+}
+
+func TestJobsFitATerminal(t *testing.T) {
+	jobs := []*rivertype.JobRow{{
+		ID: 1234567, State: rivertype.JobStateDiscarded, Kind: "send_weekly_digest", Queue: "default",
+		Attempt: 25, MaxAttempts: 25, CreatedAt: time.Now().Add(-3 * time.Hour),
+		Errors: []rivertype.AttemptError{{Error: "401 Unauthorized: token expired"}},
+	}}
+	var b bytes.Buffer
+	require.NoError(t, jobsTable(output{w: &b, terminal: true, width: 80})(jobs))
+	require.Regexp(t, `^ID +STATE +KIND +QUEUE +ATTEMPT +AGE +ERROR\n.* 25/25 +3h +401 Unauthorized`, b.String())
+
+	b.Reset()
+	require.NoError(t, jobsTable(output{w: &b})(jobs))
+	require.Contains(t, b.String(), "\t"+jobtext.Time(jobs[0].CreatedAt)+"\t")
+}
+
+func TestListStopsWhenWritingFails(t *testing.T) {
+	db := pgtest.New(t)
+	db.Insert(t, pgtest.Job{})
+	for _, args := range [][]string{{"--ids"}, {"--ids", "--limit", "5"}, {"--json"}, {}} {
+		var app struct{ Commands }
+		parser, err := kong.New(&app)
+		require.NoError(t, err)
+		parsed, err := parser.Parse(append([]string{"jobs", "list"}, args...))
+		require.NoError(t, err)
+		reader, writer := io.Pipe()
+		require.NoError(t, reader.Close())
+		err = Run(t.Context(), parsed, &Env{Ops: ops.New(db.Pool, db.Client), Stdout: writer, Stderr: io.Discard})
+		require.ErrorIs(t, err, io.ErrClosedPipe, args)
 	}
 }
 
@@ -116,16 +148,16 @@ func (w *writes) Write(b []byte) (int, error) {
 }
 
 func TestIDsAreWrittenInWholeLinesThatFitAPipe(t *testing.T) {
-	var jobs []*rivertype.JobRow
+	var ids []int64
 	var want strings.Builder
 	for id := int64(1); id > 0 && id < math.MaxInt64/3; id = id*3 + 1 {
 		for range 20 {
-			jobs = append(jobs, &rivertype.JobRow{ID: id})
+			ids = append(ids, id)
 			_, _ = fmt.Fprintln(&want, id)
 		}
 	}
 	var got writes
-	require.NoError(t, writeIDs(&got, jobs))
+	require.NoError(t, writeIDs(&got, ids))
 	require.Greater(t, len(got), 1)
 	for _, write := range got {
 		require.LessOrEqual(t, len(write), 512)

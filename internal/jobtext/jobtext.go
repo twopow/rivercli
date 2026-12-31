@@ -75,6 +75,21 @@ func OptionalTime(t *time.Time) string {
 	return Time(*t)
 }
 
+func ShortAge(age time.Duration) string {
+	switch {
+	case age < time.Second:
+		return "now"
+	case age < time.Minute:
+		return strconv.Itoa(int(age/time.Second)) + "s"
+	case age < time.Hour:
+		return strconv.Itoa(int(age/time.Minute)) + "m"
+	case age < 100*time.Hour:
+		return strconv.Itoa(int(age/time.Hour)) + "h"
+	default:
+		return strconv.Itoa(int(age/(24*time.Hour))) + "d"
+	}
+}
+
 func JSON(encoded []byte) string {
 	var b bytes.Buffer
 	if err := json.Indent(&b, encoded, "", "  "); err != nil {

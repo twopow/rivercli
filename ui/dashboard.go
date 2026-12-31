@@ -262,7 +262,7 @@ func (m *model) dashboardRows() []dashRow {
 		rows = append(rows, heading("  FAILED  LATEST  ERROR, LAST 24 HOURS"))
 	}
 	for _, top := range overview.TopErrors {
-		numbers := padLeft(number(top.Count), 6) + "  " + pad(shortAge(overview.At.Sub(top.LatestAt)), 6) + "  "
+		numbers := padLeft(number(top.Count), 6) + "  " + pad(jobtext.ShortAge(overview.At.Sub(top.LatestAt)), 6) + "  "
 		width := m.width - 2 - ansi.StringWidth(numbers)
 		message := ansi.Truncate(cleanStart(top.Error, width), width, "…")
 		rows = append(rows, dashRow{cells: []dashCell{{
@@ -323,7 +323,7 @@ func (m *model) waitingRow(overview *ops.Overview) dashRow {
 	if job == nil {
 		return dashRow{text: m.theme.dim.Render(m.fit("  No job is waiting past its time"))}
 	}
-	line := "Oldest waiting " + shortAge(overview.At.Sub(job.Since)) + ", job " + strconv.FormatInt(job.ID, 10) +
+	line := "Oldest waiting " + jobtext.ShortAge(overview.At.Sub(job.Since)) + ", job " + strconv.FormatInt(job.ID, 10) +
 		", " + clean(job.Kind) + " in " + clean(job.Queue)
 	line = ansi.Truncate(line, m.width-2, "…")
 	return dashRow{cells: []dashCell{{key: "waiting", plain: line, styled: line, job: job.ID}}}

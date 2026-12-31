@@ -68,6 +68,15 @@ func TestJobsListReadsEveryPage(t *testing.T) {
 
 	_, stdout, _ := runCLI(t, "jobs", "list")
 	require.Equal(t, 2500, strings.Count(stdout, "\n"))
+	var ids strings.Builder
+	for line := range strings.Lines(stdout) {
+		id, _, _ := strings.Cut(line, "\t")
+		ids.WriteString(id + "\n")
+	}
+	for _, limit := range []string{"0", "2500", "9999"} {
+		_, stdout, _ = runCLI(t, "jobs", "list", "--ids", "--limit", limit)
+		require.Equal(t, ids.String(), stdout, limit)
+	}
 	_, stdout, _ = runCLI(t, "jobs", "list", "--limit", "1200")
 	require.Equal(t, 1200, strings.Count(stdout, "\n"))
 }

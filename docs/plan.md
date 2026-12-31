@@ -159,6 +159,11 @@ between runs again. That's accepted, since a bare ID carries no state; the filte
 rechecks it. An invalid ID on stdin is a usage error and nothing is changed.
 `--yes=false` with IDs is a usage error too, since IDs change at once.
 
+**`jobs list --ids` reads only IDs** when there's no `--limit`, through `Match`, since a
+row can hold megabytes of errors. In a terminal, `jobs list` shows a job's age where a
+pipe gets the time it was created: at 80 columns a full timestamp left no room for the
+error.
+
 **A cut-off ID is another job's ID**, so `--ids` writes whole lines of at most 512 bytes
 at a time, which a local pipe never splits even if `list` is killed. Over a network, such
 as `ssh host rivercli jobs list --ids`, a cut is still possible. That's accepted:
@@ -238,7 +243,8 @@ There is no flag for it, since arguments show in the process list. The connectio
 string is never printed, including in pgx's parse errors.
 
 **Exit codes.** 0 success, 1 failure, 2 bad usage, 3 some jobs failed or weren't
-found. An error that stops a change early is 1, even when part of it was committed.
+found, `jobs show` of a missing one included. An error that stops a change early is 1,
+even when part of it was committed.
 
 **The example's module path** is `example.com/acme`, outside this repo's path, so the
 compiler stops it from importing `internal/`.

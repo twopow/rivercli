@@ -8,6 +8,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/riverqueue/river/rivertype"
 
@@ -40,6 +41,18 @@ func (c *JobsListCmd) Validate() error {
 }
 
 func (c *JobsListCmd) Run(ctx context.Context, env *Env) error {
+	if c.IDs && c.Limit == 0 {
+		// without the rows, which can hold megabytes of errors each
+		refs, err := env.Ops.Match(ctx, c.Filter())
+		if err != nil {
+			return err
+		}
+		ids := make([]int64, len(refs))
+		for i, ref := range refs {
+			ids[i] = ref.ID
+		}
+		return writeIDs(env.Stdout, ids)
+	}
 	write := c.writer(env)
 	params := ops.ListParams{Filter: c.Filter()}
 	for remaining := c.Limit; ; {
@@ -73,29 +86,47 @@ func (c *JobsListCmd) writer(env *Env) func([]*rivertype.JobRow) error {
 			return writeJSON(env.Stdout, values...)
 		}
 	case c.IDs:
-		return func(jobs []*rivertype.JobRow) error { return writeIDs(env.Stdout, jobs) }
-	default:
-		table := &table{
-			out:    newOutput(env),
-			header: []string{"ID", "STATE", "KIND", "QUEUE", "ATTEMPT", "CREATED", "ERROR"},
-		}
 		return func(jobs []*rivertype.JobRow) error {
-			rows := make([][]cell, len(jobs))
+			ids := make([]int64, len(jobs))
 			for i, job := range jobs {
-				rows[i] = jobRow(job)
+				ids[i] = job.ID
 			}
-			return table.write(rows)
+			return writeIDs(env.Stdout, ids)
 		}
+	default:
+		return jobsTable(newOutput(env))
+	}
+}
+
+func jobsTable(out output) func([]*rivertype.JobRow) error {
+	created := "CREATED"
+	if out.terminal {
+		created = "AGE"
+	}
+	table := &table{out: out, header: []string{"ID", "STATE", "KIND", "QUEUE", "ATTEMPT", created, "ERROR"}}
+	return func(jobs []*rivertype.JobRow) error {
+		rows := make([][]cell, len(jobs))
+		for i, job := range jobs {
+			created := jobtext.Time(job.CreatedAt)
+			if out.terminal {
+				created = jobtext.ShortAge(time.Since(job.CreatedAt))
+			}
+			rows[i] = []cell{
+				plain(strconv.FormatInt(job.ID, 10)), stateCell(job.State), plain(job.Kind), plain(job.Queue),
+				plain(jobtext.Attempts(job)), plain(created), plain(jobtext.LatestError(job)),
+			}
+		}
+		return table.write(rows)
 	}
 }
 
 // posix's minimum PIPE_BUF; larger pipe writes can be cut mid-id, leaving another job's id
 const atomicWrite = 512
 
-func writeIDs(w io.Writer, jobs []*rivertype.JobRow) error {
+func writeIDs(w io.Writer, ids []int64) error {
 	var pending []byte
-	for _, job := range jobs {
-		line := strconv.AppendInt(nil, job.ID, 10)
+	for _, id := range ids {
+		line := strconv.AppendInt(nil, id, 10)
 		line = append(line, '\n')
 		if len(pending)+len(line) > atomicWrite {
 			if _, err := w.Write(pending); err != nil {
@@ -110,13 +141,6 @@ func writeIDs(w io.Writer, jobs []*rivertype.JobRow) error {
 	}
 	_, err := w.Write(pending)
 	return err
-}
-
-func jobRow(job *rivertype.JobRow) []cell {
-	return []cell{
-		plain(strconv.FormatInt(job.ID, 10)), stateCell(job.State), plain(job.Kind), plain(job.Queue),
-		plain(jobtext.Attempts(job)), plain(jobtext.Time(job.CreatedAt)), plain(jobtext.LatestError(job)),
-	}
 }
 
 type JobsShowCmd struct {
@@ -134,7 +158,7 @@ func (c *JobsShowCmd) Validate() error {
 func (c *JobsShowCmd) Run(ctx context.Context, env *Env) error {
 	job, err := env.Ops.Get(ctx, c.ID)
 	if errors.Is(err, ops.ErrNotFound) {
-		return fmt.Errorf("job %d not found", c.ID)
+		return partialError{fmt.Errorf("job %d not found", c.ID)}
 	}
 	if err != nil {
 		return err

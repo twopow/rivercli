@@ -259,7 +259,7 @@ func TestShowAndJSON(t *testing.T) {
 	require.Equal(t, message, job.Errors[1].Error)
 
 	code, stdout, stderr := runCLI(t, "jobs", "show", "999999")
-	require.Equal(t, commands.ExitFailure, code)
+	require.Equal(t, commands.ExitPartial, code)
 	require.Empty(t, stdout)
 	require.Equal(t, "rivercli: job 999999 not found\n", stderr)
 }

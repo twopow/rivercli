@@ -271,7 +271,7 @@ func (m *model) columns() []column {
 	kind := fitted("KIND", max(m.width/5, 12), func(job *rivertype.JobRow) string { return clean(job.Kind) })
 	queue := fitted("QUEUE", max(m.width/8, 10), func(job *rivertype.JobRow) string { return clean(job.Queue) })
 	attempt := fitted("ATTEMPT", 11, jobtext.Attempts)
-	age := fitted("AGE", 5, func(job *rivertype.JobRow) string { return shortAge(now.Sub(job.CreatedAt)) })
+	age := fitted("AGE", 5, func(job *rivertype.JobRow) string { return jobtext.ShortAge(now.Sub(job.CreatedAt)) })
 
 	room := m.width - markWidth - (id.width + 2) - (state.width + 2) - minError
 	keep := map[string]bool{}
@@ -344,19 +344,4 @@ func (m *model) viewRow(columns []column, job *rivertype.JobRow, current, select
 		return m.theme.cursor.Render(b.String())
 	}
 	return b.String()
-}
-
-func shortAge(age time.Duration) string {
-	switch {
-	case age < time.Second:
-		return "now"
-	case age < time.Minute:
-		return strconv.Itoa(int(age/time.Second)) + "s"
-	case age < time.Hour:
-		return strconv.Itoa(int(age/time.Minute)) + "m"
-	case age < 100*time.Hour:
-		return strconv.Itoa(int(age/time.Hour)) + "h"
-	default:
-		return strconv.Itoa(int(age/(24*time.Hour))) + "d"
-	}
 }
