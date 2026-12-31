@@ -20,6 +20,11 @@ func TestFilterFlags(t *testing.T) {
 		filterFlags(ops.Filter{States: []rivertype.JobState{inProgress, available}, Kinds: []string{"a,b", "c"}, Queues: []string{"-q"}, Error: "it's"}))
 }
 
+func TestSearchIsShownAsItIs(t *testing.T) {
+	require.Equal(t, "error contains “ 401  Unauthorized ”", describe(ops.Filter{Error: " 401  Unauthorized "}))
+	require.Equal(t, "error contains “a··b·”", describe(ops.Filter{Error: "a\r\nb\u202e"}))
+}
+
 func TestShellQuote(t *testing.T) {
 	for _, value := range append([]string{"", "plain", "~", "a b", "it's", `back\slash`, "$HOME `id` !x", "*", "=x", "é 한", "new\nline\x1b[2J", "é boom\r\nmore", "tab\t'q' \\", "\u202e"}, scripts...) {
 		bash := exec.CommandContext(t.Context(), "bash")

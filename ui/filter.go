@@ -32,7 +32,7 @@ func describe(f ops.Filter) string {
 	}
 	var parts []string
 	if f.Error != "" {
-		parts = append(parts, "error contains "+quote(clean(f.Error)))
+		parts = append(parts, "error contains "+quote(exact(f.Error)))
 	}
 	switch {
 	case isFailed(f.States):

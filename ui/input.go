@@ -79,12 +79,7 @@ func (in *input) cut(from int) {
 
 func (in *input) view(t theme, width int, focused bool) string {
 	shown := func(from, to int) string {
-		return plain(strings.Map(func(r rune) rune {
-			if text.Unsafe(r) {
-				return '·'
-			}
-			return r
-		}, string(in.value[from:to])))
+		return exact(string(in.value[from:to]))
 	}
 	if !focused {
 		return ansi.Truncate(shown(0, len(in.value)), width, "…")
@@ -104,4 +99,14 @@ func (in *input) view(t theme, width int, focused bool) string {
 	before := unjoin(shown(from, in.pos), at)
 	at = unjoin(at, after)
 	return before + t.cursor.Render(at) + ansi.Truncate(after, room-ansi.StringWidth(before), "")
+}
+
+// a stray space or line break decides what matches, so neither is tidied away
+func exact(s string) string {
+	return plain(strings.Map(func(r rune) rune {
+		if text.Unsafe(r) {
+			return '·'
+		}
+		return r
+	}, s))
 }
