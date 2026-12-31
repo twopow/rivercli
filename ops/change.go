@@ -111,7 +111,7 @@ func isolate(apply changeFunc) changeFunc {
 			job, err = apply(ctx, savepoint, id)
 			return err
 		})
-		if isPgError(err) {
+		if isPgError(err) && !tx.Conn().IsClosed() {
 			return nil, &jobError{err}
 		}
 		return job, err

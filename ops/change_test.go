@@ -118,3 +118,31 @@ func TestRetryCrossesChunks(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, refs)
 }
+
+func TestRetryKeepsCommittedResultsWhenTheConnectionDies(t *testing.T) {
+	db, o := setup(t)
+	_, err := db.Pool.Exec(t.Context(), "insert into "+db.Table("river_job")+
+		" (state, kind, args, max_attempts, finalized_at) select 'discarded', 'bulk', '{}', 25, now() from generate_series(1, 250)")
+	require.NoError(t, err)
+	_, err = db.Pool.Exec(t.Context(), "create function "+db.Table("die")+`() returns trigger language plpgsql as $$
+		begin
+			if new.id = 150 then perform pg_terminate_backend(pg_backend_pid()); end if;
+			return new;
+		end $$`)
+	require.NoError(t, err)
+	_, err = db.Pool.Exec(t.Context(), "create trigger die before update on "+db.Table("river_job")+
+		" for each row execute function "+db.Table("die")+"()")
+	require.NoError(t, err)
+
+	filter := ops.Filter{States: ops.FailedStates()}
+	refs, err := o.Match(t.Context(), filter)
+	require.NoError(t, err)
+	results, err := o.Retry(t.Context(), refs)
+	require.ErrorContains(t, err, "job 150: ")
+	require.ErrorContains(t, err, "57P01")
+	require.Len(t, results, 100)
+
+	refs, err = o.Match(t.Context(), filter)
+	require.NoError(t, err)
+	require.Len(t, refs, 150)
+}

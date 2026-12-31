@@ -203,7 +203,7 @@ func TestOverview(t *testing.T) {
 	hourAgo := time.Now().Add(-time.Hour)
 	db.Insert(t, pgtest.Job{Kind: "sync"})
 	overdue := db.Insert(t, pgtest.Job{Kind: "email", Queue: "mail", State: rivertype.JobStateRetryable, ScheduledAt: hourAgo, Errors: []string{"401 Unauthorized\ntrace a"}})
-	db.Insert(t, pgtest.Job{Kind: "email", Queue: "mail", State: rivertype.JobStateDiscarded, ScheduledAt: hourAgo.Add(-time.Hour), Errors: []string{"401 Unauthorized\ntrace b"}})
+	db.Insert(t, pgtest.Job{Kind: "email", Queue: "mail", State: rivertype.JobStateDiscarded, ScheduledAt: hourAgo.Add(-time.Hour), Errors: []string{"401 Unauthorized\r\ntrace b"}})
 	db.Insert(t, pgtest.Job{Kind: "email", Queue: "mail", State: rivertype.JobStateDiscarded, Errors: []string{"timeout"}})
 	db.Insert(t, pgtest.Job{State: rivertype.JobStateDiscarded, AttemptedAt: time.Now().Add(-48 * time.Hour), Errors: []string{"ancient"}})
 	db.Insert(t, pgtest.Job{State: rivertype.JobStateCompleted, Errors: []string{"recovered"}})

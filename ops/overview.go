@@ -156,7 +156,7 @@ func (o *Ops) loadTopErrors(ctx context.Context, tx pgx.Tx, overview *Overview, 
 		"{state}", o.qualify("river_job_state"),
 		"{error}", latestError,
 	).Replace(`
-		select split_part(ltrim({error}, E' \t\r\n'), E'\n', 1) as line, count(*), max(attempted_at)
+		select rtrim(split_part(ltrim({error}, E' \t\r\n'), E'\n', 1), E'\r') as line, count(*), max(attempted_at)
 		from {job}
 		where state = any('{retryable,discarded}'::{state}[])
 			and attempted_at > now() - make_interval(secs => @window)
