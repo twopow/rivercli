@@ -29,6 +29,7 @@ func New(pool *pgxpool.Pool, client *river.Client[pgx.Tx]) *Ops {
 }
 
 type Filter struct {
+	// nil for any; an empty list is an error, so one that came out empty can't match every job
 	States []rivertype.JobState
 	Kinds  []string
 	Queues []string
@@ -41,6 +42,15 @@ func FailedStates() []rivertype.JobState {
 }
 
 func (f Filter) validate() error {
+	for name, empty := range map[string]bool{
+		"states": f.States != nil && len(f.States) == 0,
+		"kinds":  f.Kinds != nil && len(f.Kinds) == 0,
+		"queues": f.Queues != nil && len(f.Queues) == 0,
+	} {
+		if empty {
+			return fmt.Errorf("the filter has an empty list of %s, which would match none; use nil for any", name)
+		}
+	}
 	for _, state := range f.States {
 		if !slices.Contains(rivertype.JobStates(), state) {
 			return fmt.Errorf("unknown job state %q", state)

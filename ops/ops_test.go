@@ -83,6 +83,17 @@ func TestFilterIsTheSameForListAndMatch(t *testing.T) {
 		})
 	}
 
+	t.Run("empty list", func(t *testing.T) {
+		for name, filter := range map[string]ops.Filter{
+			"states": {States: []rivertype.JobState{}}, "kinds": {Kinds: []string{}}, "queues": {Queues: []string{}},
+		} {
+			_, err := o.List(t.Context(), ops.ListParams{Filter: filter})
+			require.ErrorContains(t, err, "empty list of "+name)
+			_, err = o.Match(t.Context(), filter)
+			require.ErrorContains(t, err, "empty list of "+name)
+		}
+	})
+
 	t.Run("unknown state", func(t *testing.T) {
 		filter := ops.Filter{States: []rivertype.JobState{"broken"}}
 		_, err := o.List(t.Context(), ops.ListParams{Filter: filter})

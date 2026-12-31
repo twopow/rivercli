@@ -262,6 +262,9 @@ refs, err := o.Match(ctx, ops.Filter{
 results, err := o.Retry(ctx, refs)
 ```
 
+In a filter, a nil list means any. An empty one is an error, so a list your code built and
+got nothing for can't select every job.
+
 `Retry` and `Cancel` report an outcome for each job. A job that has changed state
 since it was matched is left alone. Work commits in chunks, so an error can
 come with the results of the chunks that already went through.

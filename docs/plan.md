@@ -151,6 +151,9 @@ input runs clipboard programs and looks for them when it's imported.
 shell variable can't widen a filter. `commands.FilterFlags` enforces it through its flag
 types. Every command and the UI take their filters from it.
 
+**An empty but non-nil list in `ops.Filter` is an error** for the same reason. A host that
+builds a list of kinds and ends up with none would otherwise change every job.
+
 **IDs accept any state.** With `jobs list --ids | jobs retry -`, a job that completes in
 between runs again. That's accepted, since a bare ID carries no state; the filter form
 rechecks it. An invalid ID on stdin is a usage error and nothing is changed.
