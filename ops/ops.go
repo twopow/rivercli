@@ -22,11 +22,17 @@ const (
 type Ops struct {
 	pool   *pgxpool.Pool
 	client *river.Client[pgx.Tx]
+	others []*river.Client[pgx.Tx]
 }
 
 func New(pool *pgxpool.Pool, client *river.Client[pgx.Tx]) *Ops {
 	return &Ops{pool: pool, client: client}
 }
+
+// AlsoNotify repeats every pause, resume and cancel through another client for the same
+// tables. River's workers listen under the Schema of their own client, so this reaches
+// ones that have another name for it, or none. Call it before using o.
+func (o *Ops) AlsoNotify(client *river.Client[pgx.Tx]) { o.others = append(o.others, client) }
 
 type Filter struct {
 	// nil for any; an empty list is an error, so one that came out empty can't match every job

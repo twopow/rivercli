@@ -66,11 +66,23 @@ func (o *Ops) Retry(ctx context.Context, refs []JobRef) ([]JobResult, error) {
 
 // on error, results for chunks already committed are still returned
 func (o *Ops) Cancel(ctx context.Context, refs []JobRef) ([]JobResult, error) {
-	results, err := o.change(ctx, refs, CancelOutcome, o.client.JobCancelTx)
+	results, err := o.change(ctx, refs, CancelOutcome, o.cancelTx)
 	if err != nil {
 		return results, fmt.Errorf("cancel jobs: %w", err)
 	}
 	return results, nil
+}
+
+func (o *Ops) cancelTx(ctx context.Context, tx pgx.Tx, id int64) (*rivertype.JobRow, error) {
+	job, err := o.client.JobCancelTx(ctx, tx, id)
+	for _, other := range o.others {
+		// only a running one has a worker to tell
+		if err != nil || job.State != rivertype.JobStateRunning {
+			break
+		}
+		job, err = other.JobCancelTx(ctx, tx, id)
+	}
+	return job, err
 }
 
 type (

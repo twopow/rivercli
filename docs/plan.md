@@ -188,12 +188,19 @@ as `other`, like the dashboard, so nothing goes missing at 80 columns.
 connection's search path. The standalone command picks what to give its client:
 `--schema`, then `RIVER_SCHEMA`, then the first schema on the search path with a
 `river_job` table. It asks Postgres for that one instead of parsing the connection
-string, so quoting, `"$user"`, `options` and role defaults all count. Leaving the
-client's schema empty isn't enough when River's is later on the path: reads find the
-tables, but River notifies workers under the path's first schema, so they'd miss a
-cancel or a pause. When it is the first, the client's stays empty, since River rejects
-some names, such as ones with a dash, that work as the current schema. The lookup runs
-before every command, so `ui` exits with an error when it can't connect at the start.
+string, so quoting, `"$user"`, `options` and role defaults all count. When it's the first
+on the path, the client's stays empty, since River rejects some names, such as ones with a
+dash, that work as the current schema. The lookup runs before every command, so `ui` exits
+with an error when it can't connect at the start.
+
+**Who hears a pause or a cancel** depends on names, not tables. River notifies and listens
+under its client's `Schema`, or the path's first schema when that's empty. So workers of the
+same tables can listen under two names when those tables are later on the path, and nothing
+tells rivercli which. For a schema found on the path it signals both, through a second
+client given to `Ops.AlsoNotify`: every schema before it has no `river_job` table, so the
+extra signal can't belong to a River there. For a schema given by name it signals that name
+only, since the path's first schema could then hold another River with a queue of the same
+name. Hosts pass the client their workers use, and `ops` doesn't guess for them.
 
 **Failed** means `retryable` and `discarded`.
 

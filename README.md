@@ -57,6 +57,13 @@ If your app and River use different schemas, the app's `search_path` won't lead 
 River's tables, so set `RIVER_SCHEMA`. When they aren't found, the error says where
 rivercli looked and which schemas have a `river_job` table.
 
+Workers hear about a pause or a cancel under the `Schema` of their own River client. When
+rivercli finds the schema on the `search_path`, it tells both the workers that name it and
+the ones that leave `Schema` empty. When you name the schema, it only tells the workers that
+name it too, since the others could belong to another River. A worker that doesn't hear
+carries on: a cancelled job runs to its end, and a paused queue stops there only once the
+worker restarts.
+
 River's tables have to exist already. `river migrate-up` creates them.
 
 ## Use it
@@ -253,8 +260,9 @@ To start the UI without kong, call `ui.Run`.
 
 `ops` takes the pool and the River client the host already has. An insert-only
 client is enough. The schema comes from the client's `Schema`; if that's empty, unqualified
-names follow the pool's `search_path`. Name it when River's schema isn't the first on that
-path, or running workers won't hear about a cancel or a pause.
+names follow the pool's `search_path`. Give it the same `Schema` as your workers' clients,
+empty if theirs is, or running workers won't hear about a cancel or a pause. If some name
+it and some don't, `AlsoNotify` takes a second client for the others.
 
 ```go
 o := ops.New(pool, client)

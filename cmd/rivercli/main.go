@@ -13,6 +13,7 @@ import (
 	"syscall"
 
 	"github.com/alecthomas/kong"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
@@ -81,20 +82,31 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 		// it would draw over the UI
 		logs = io.Discard
 	}
-	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Schema: schema,
-		// river logs to stdout by default
-		Logger: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})),
-	})
+	newClient := func(schema string) (*river.Client[pgx.Tx], error) {
+		return river.NewClient(riverpgxv5.New(pool), &river.Config{
+			Schema: schema,
+			// river logs to stdout by default
+			Logger: slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn})),
+		})
+	}
+	client, err := newClient(schema.name)
 	if err != nil {
 		return err
+	}
+	o := ops.New(pool, client)
+	if schema.unnamed {
+		unnamed, err := newClient("")
+		if err != nil {
+			return err
+		}
+		o.AlsoNotify(unnamed)
 	}
 	// without a home directory, settings last until the UI closes
 	if dir, err := os.UserConfigDir(); err == nil {
 		app.UI.Settings = ui.FileSettings(filepath.Join(dir, "rivercli", "settings.json"))
 	}
 	return commands.Run(ctx, parsed, &commands.Env{
-		Ops:     ops.New(pool, client),
+		Ops:     o,
 		Stdin:   stdin,
 		Stdout:  stdout,
 		Stderr:  stderr,
