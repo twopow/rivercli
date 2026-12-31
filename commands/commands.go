@@ -38,6 +38,9 @@ type Commands struct {
 }
 
 func Run(ctx context.Context, parsed *kong.Context, env *Env) error {
+	if err := checkCommandLineOnly(parsed); err != nil {
+		return err
+	}
 	parsed.BindTo(ctx, (*context.Context)(nil))
 	if err := parsed.Run(env); err != nil {
 		return safeError{err}

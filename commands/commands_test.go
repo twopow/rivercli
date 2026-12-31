@@ -330,6 +330,49 @@ func TestOtherHostShapesTakeFiltersOnlyFromTheCommandLine(t *testing.T) {
 	}
 }
 
+func TestHostsThatSkipKongsHooksAreRefused(t *testing.T) {
+	db := pgtest.New(t)
+	db.InsertQueue(t, "default")
+	id := db.Insert(t, pgtest.Job{State: rivertype.JobStateDiscarded})
+	o := ops.New(db.Pool, db.Client)
+	for flag, args := range map[string][]string{
+		"yes":    {"jobs", "retry", "--failed"},
+		"failed": {"jobs", "retry", "--yes"},
+		"all":    {"queues", "pause"},
+	} {
+		t.Run(flag, func(t *testing.T) {
+			run := func(option kong.Option, args ...string) error {
+				var app struct{ Commands }
+				parser, err := kong.New(&app, option)
+				require.NoError(t, err)
+				parsed, err := kong.Trace(parser, args)
+				require.NoError(t, err)
+				require.NoError(t, parsed.Reset())
+				require.NoError(t, parsed.Resolve())
+				_, err = parsed.Apply()
+				require.NoError(t, err)
+				return Run(t.Context(), parsed, &Env{Ops: o, Stdout: io.Discard, Stderr: io.Discard})
+			}
+			t.Setenv("APP_"+strings.ToUpper(flag), "true")
+			config, err := kong.JSON(strings.NewReader(`{"` + flag + `": true}`))
+			require.NoError(t, err)
+			for _, option := range []kong.Option{kong.DefaultEnvars("APP"), kong.Resolvers(config)} {
+				err := run(option, args...)
+				require.ErrorContains(t, err, "--"+flag+" counts only on the command line")
+				require.Equal(t, ExitUsage, ExitCode(err))
+			}
+			job, err := o.Get(t.Context(), id)
+			require.NoError(t, err)
+			require.Equal(t, rivertype.JobStateDiscarded, job.State)
+			queues, err := o.Queues(t.Context())
+			require.NoError(t, err)
+			require.Nil(t, queues[0].PausedAt)
+
+			require.NoError(t, run(kong.Name("acme"), "jobs", "list", "--failed"))
+		})
+	}
+}
+
 func TestEnvStillSetsWhatOnlyChangesTheOutput(t *testing.T) {
 	db := pgtest.New(t)
 	for range 3 {

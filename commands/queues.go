@@ -52,11 +52,11 @@ func (c *QueuesListCmd) Run(ctx context.Context, env *Env) error {
 
 type QueueTarget struct {
 	Name string `arg:"" optional:"" help:"Queue name."`
-	All  bool   `help:"Every queue."`
+	All  bool   `cli-only:"" help:"Every queue."`
 }
 
 func (t *QueueTarget) BeforeReset(path *kong.Path) error {
-	commandLineOnly(path, &t.All)
+	commandLineOnly(path)
 	return nil
 }
 

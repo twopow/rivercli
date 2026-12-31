@@ -13,11 +13,11 @@ import (
 )
 
 type FilterFlags struct {
-	State  States `help:"Only jobs in these states (available, cancelled, completed, discarded, pending, retryable, running, scheduled)." placeholder:"STATE,..."`
-	Failed bool   `help:"Only failed jobs: retryable and discarded. Adds to --state."`
-	Kind   Names  `help:"Only jobs of these kinds." placeholder:"KIND,..."`
-	Queue  Names  `help:"Only jobs in these queues." placeholder:"QUEUE,..."`
-	Error  Search `help:"Only jobs whose latest error contains this text, ignoring case." placeholder:"TEXT"`
+	State  States `cli-only:"" help:"Only jobs in these states (available, cancelled, completed, discarded, pending, retryable, running, scheduled)." placeholder:"STATE,..."`
+	Failed bool   `cli-only:"" help:"Only failed jobs: retryable and discarded. Adds to --state."`
+	Kind   Names  `cli-only:"" help:"Only jobs of these kinds." placeholder:"KIND,..."`
+	Queue  Names  `cli-only:"" help:"Only jobs in these queues." placeholder:"QUEUE,..."`
+	Error  Search `cli-only:"" help:"Only jobs whose latest error contains this text, ignoring case." placeholder:"TEXT"`
 }
 
 func (f FilterFlags) Filter() ops.Filter {
@@ -32,21 +32,38 @@ func (f FilterFlags) Empty() bool {
 	return !f.Failed && len(f.State) == 0 && len(f.Kind) == 0 && len(f.Queue) == 0 && f.Error == ""
 }
 
-// kong calls this before a host's env vars and config files can fill the flags,
-// which would pick jobs nobody named
+// before a host's env vars and config files can fill the flags, and so pick jobs nobody named
 func (f *FilterFlags) BeforeReset(path *kong.Path) error {
-	commandLineOnly(path, &f.State, &f.Failed, &f.Kind, &f.Queue, &f.Error)
+	commandLineOnly(path)
 	return nil
 }
 
-func commandLineOnly(path *kong.Path, targets ...any) {
+const cliOnly = "cli-only"
+
+func commandLineOnly(path *kong.Path) {
 	// cloned, since the slice belongs to kong's model
 	path.Flags = slices.DeleteFunc(slices.Clone(path.Flags), func(flag *kong.Flag) bool {
-		if !slices.Contains(targets, flag.Target.Addr().Interface()) {
+		if !flag.Tag.Has(cliOnly) {
 			return false
 		}
 		flag.Envs, flag.Tag.Envs = nil, nil
 		return true
+	})
+}
+
+// for a host that takes kong's steps itself, which skips BeforeReset
+func checkCommandLineOnly(parsed *kong.Context) error {
+	for _, flag := range parsed.Flags() {
+		if flag.Tag.Has(cliOnly) && !flag.Target.IsZero() && !onCommandLine(parsed, flag.Target.Addr().Interface()) {
+			return usageError{fmt.Errorf("--%s counts only on the command line, but something else set it", flag.Name)}
+		}
+	}
+	return nil
+}
+
+func onCommandLine(parsed *kong.Context, target any) bool {
+	return slices.ContainsFunc(parsed.Path, func(path *kong.Path) bool {
+		return path.Flag != nil && !path.Resolved && path.Flag.Target.Addr().Interface() == target
 	})
 }
 

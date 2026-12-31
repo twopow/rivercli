@@ -42,21 +42,13 @@ func (c *JobsCancelCmd) Run(ctx context.Context, env *Env) error {
 type ChangeFlags struct {
 	IDs []JobArg `arg:"" optional:"" name:"id" help:"Job IDs, changed at once in whatever state they're in, or - to read them from stdin."`
 	FilterFlags
-	Yes bool `help:"Change every job that matches the filter. Without it, only show what would happen."`
-}
-
-func (c *ChangeFlags) BeforeReset(path *kong.Path) error {
-	commandLineOnly(path, &c.Yes)
-	return nil
+	Yes bool `cli-only:"" help:"Change every job that matches the filter. Without it, only show what would happen."`
 }
 
 func (c *ChangeFlags) Validate(parsed *kong.Context) error {
 	filtered := !c.Empty()
-	yesGiven := slices.ContainsFunc(parsed.Path, func(path *kong.Path) bool {
-		return path.Flag != nil && path.Flag.Target.Addr().Interface() == any(&c.Yes)
-	})
 	switch {
-	case len(c.IDs) > 0 && yesGiven && !c.Yes:
+	case len(c.IDs) > 0 && !c.Yes && onCommandLine(parsed, &c.Yes):
 		return errors.New("--yes=false has no effect on job IDs, which change at once")
 	case len(c.IDs) > 0 && filtered:
 		return errors.New("give either job IDs or a filter, not both")
