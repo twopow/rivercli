@@ -41,6 +41,9 @@ func TestJobsList(t *testing.T) {
 	require.Equal(t, 1, strings.Count(stdout, "\n"))
 	require.Contains(t, stdout, "completed")
 
+	_, stdout, _ = runCLI(t, "jobs", "list", "--state", "completed", "--state", "retryable", "--kind", "other", "--kind", "example,more")
+	require.Equal(t, 2, strings.Count(stdout, "\n"))
+
 	code, stdout, _ = runCLI(t, "jobs", "list", "--kind", "nothing")
 	require.Equal(t, commands.ExitOK, code)
 	require.Empty(t, stdout)
@@ -65,6 +68,16 @@ func TestUsageErrors(t *testing.T) {
 		{"jobs", "list", "--state", "broken"},
 		{"jobs", "list", "--limit", "-1"},
 		{"jobs", "list", "--nope"},
+		{"jobs", "list", "--error="},
+		{"jobs", "list", "--failed", "--error", ""},
+		{"jobs", "list", "--error", " \t"},
+		{"jobs", "list", "--kind", ""},
+		{"jobs", "list", "--kind", "a,,b"},
+		{"jobs", "list", "--kind", "a", "--kind="},
+		{"jobs", "list", "--queue="},
+		{"jobs", "list", "--queue", "a,"},
+		{"jobs", "list", "--state="},
+		{"jobs", "list", "--state", "retryable,"},
 	} {
 		code, stdout, stderr := runCLI(t, args...)
 		require.Equal(t, commands.ExitUsage, code, args)
