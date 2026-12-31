@@ -23,7 +23,7 @@ test *args:
 	#!/usr/bin/env bash
 	set -euo pipefail
 	container=$(docker run --rm -d -e POSTGRES_PASSWORD=postgres --tmpfs /var/lib/postgresql -p 127.0.0.1::5432 '{{postgres_image}}')
-	trap 'docker rm -f "$container" >/dev/null' EXIT
+	trap 'docker rm -fv "$container" >/dev/null' EXIT
 	port=$(docker port "$container" 5432/tcp | cut -d: -f2)
 	until docker exec "$container" pg_isready -q -h 127.0.0.1 -U postgres; do sleep 0.2; done
 	export RIVERCLI_TEST_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:$port/postgres?sslmode=disable"
