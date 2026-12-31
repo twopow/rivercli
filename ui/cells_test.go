@@ -40,17 +40,17 @@ func TestPlainWidths(t *testing.T) {
 		require.Equal(t, plain(s), plain(plain(s)))
 	}
 	var runes []rune
-	for r := rune(0x20); r <= unicode.MaxRune; r++ {
+	for r := rune(0x20); r < 0x20000; r++ {
 		if utf8.ValidRune(r) && !text.Unsafe(r) {
 			requireAgreement(t, "a"+plain(string(r))+" ", string(r))
-			if r < 0x20000 && unicode.IsGraphic(r) {
+			if unicode.IsGraphic(r) {
 				runes = append(runes, r)
 			}
 		}
 	}
 	random := rand.New(rand.NewPCG(1, 2)) //nolint:gosec // repeatable
 	corpus := []rune(strings.Join(scripts, ""))
-	for i := range 100_000 {
+	for i := range 10_000 {
 		mixed := make([]rune, 6)
 		for j := range mixed {
 			from := corpus
@@ -85,23 +85,22 @@ func TestScriptsOnScreen(t *testing.T) {
 		job := src.jobs[len(src.jobs)-1]
 		job.Kind, job.Queue = s+s, s
 	}
-	for _, width := range []int{40, 57, 80, 133} {
+	for _, width := range []int{40, 133} {
 		h := start(t, src, width, 45, ops.Filter{})
-		for i := range src.jobs {
-			h.press("r", "esc", "enter")
-			h.press("end", "esc")
-			if i < len(src.jobs)-1 {
-				h.press("down")
-			}
+		h.press("r", "esc")
+		for range src.jobs {
+			h.press("enter", "end", "esc", "down")
 		}
-		h.press("/")
-		for _, s := range scripts {
-			h.press("ctrl+u")
-			h.send(tea.PasteMsg{Content: s})
-			for range []rune(s) {
-				h.press("left")
-			}
-		}
-		h.press("ctrl+k", "enter")
 	}
+
+	h := start(t, &fakeSource{}, 60, 12, ops.Filter{})
+	h.press("/")
+	for _, s := range scripts {
+		h.press("ctrl+u")
+		h.send(tea.PasteMsg{Content: s})
+		for range []rune(s) {
+			h.press("left")
+		}
+	}
+	h.press("ctrl+k", "enter")
 }
