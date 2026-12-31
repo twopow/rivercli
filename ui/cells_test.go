@@ -103,4 +103,9 @@ func TestScriptsOnScreen(t *testing.T) {
 		}
 	}
 	h.press("ctrl+k", "enter")
+
+	for _, s := range scripts {
+		h = start(t, &fakeSource{}, 60, 40, ops.Filter{Error: strings.Repeat(s+" ", 5), Kinds: []string{s}, Queues: []string{s}})
+		h.press("e", "esc")
+	}
 }

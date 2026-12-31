@@ -92,7 +92,12 @@ func shellQuote(s string) string {
 	if s != "" && strings.Trim(s, shellSafe) == "" {
 		return s
 	}
-	if !strings.ContainsFunc(s, func(r rune) bool { return text.Unsafe(r) || !unicode.IsPrint(r) }) {
+	// what's drawn has to be exact, since it gets copied off the screen
+	drawable := plain(s) == s
+	escaped := func(r rune) bool {
+		return text.Unsafe(r) || !unicode.IsPrint(r) || !drawable && r > unicode.MaxASCII
+	}
+	if !strings.ContainsFunc(s, escaped) {
 		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 	}
 	var b strings.Builder
@@ -101,7 +106,7 @@ func shellQuote(s string) string {
 		switch {
 		case r == '\'' || r == '\\':
 			b.WriteString(`\` + string(r))
-		case text.Unsafe(r) || !unicode.IsPrint(r):
+		case escaped(r):
 			for _, octet := range []byte(string(r)) {
 				_, _ = fmt.Fprintf(&b, `\%03o`, octet)
 			}

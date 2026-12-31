@@ -21,9 +21,10 @@ func TestFilterFlags(t *testing.T) {
 }
 
 func TestShellQuote(t *testing.T) {
-	for _, value := range []string{"", "plain", "~", "a b", "it's", `back\slash`, "$HOME `id` !x", "*", "=x", "é 한", "new\nline\x1b[2J", "tab\t'q' \\", "\u202e"} {
+	for _, value := range append([]string{"", "plain", "~", "a b", "it's", `back\slash`, "$HOME `id` !x", "*", "=x", "é 한", "new\nline\x1b[2J", "tab\t'q' \\", "\u202e"}, scripts...) {
 		bash := exec.CommandContext(t.Context(), "bash")
 		bash.Stdin = strings.NewReader("printf %s " + shellQuote(value))
+		require.Equal(t, shellQuote(value), plain(shellQuote(value)))
 		got, err := bash.Output()
 		require.NoError(t, err)
 		require.Equal(t, value, string(got))
