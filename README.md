@@ -164,7 +164,7 @@ as `other`. Anywhere else it's tab-separated, with no header and nothing cut:
 
 | Command | Columns |
 | --- | --- |
-| `jobs list` | ID, state, kind, queue, attempts, created at, latest error |
+| `jobs list` | ID, state, kind, queue, attempts, created at (its age in a terminal), latest error |
 | `jobs retry`, `jobs cancel` | state, number of jobs, result |
 | `queues list` | name, `active` or `paused`, paused at, updated at |
 | `counts` | `state`, state, count |
@@ -180,7 +180,7 @@ line, with full values.
 | 0 | Success, including when nothing matched |
 | 1 | Failure. A change that stopped early first reports what it did. |
 | 2 | Bad usage |
-| 3 | Some jobs failed or weren't found; the rest are done |
+| 3 | Some jobs failed or weren't found, and any others are done. `jobs show` uses it for a missing job too. |
 
 ## Embed it
 
@@ -200,6 +200,10 @@ Add `commands.Commands` to your own kong struct, and pass it your pool and River
 Parse before connecting, so `--help` needs no database.
 
 ```go
+// without this, a signal would kill the UI before it can restore the terminal
+ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+defer stop()
+
 type cli struct {
 	Config string `default:"config.json"`
 
@@ -239,6 +243,8 @@ settings path you give it. So a host decides:
   value for them is ignored, as if it weren't there, so an `APP_QUEUE` or a `queue` block
   of your own is safe, and `jobs retry --yes` without a filter stays a usage error.
 - **Color.** Set `Env.NoColor` yourself if you want to honor `NO_COLOR`.
+- **Signals.** Nothing here handles them, the UI included. Pass a context that ends on
+  the ones your binary gets, as above, and the UI closes and restores the terminal.
 - **Logs.** River logs to stdout by default. Give the client a logger that writes
   elsewhere, and nowhere at all while the UI is open.
 
