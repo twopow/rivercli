@@ -93,7 +93,7 @@ func TestShownCommandsRunAsTheyAre(t *testing.T) {
 				commands = append(commands, shown[i])
 				args = append(args, slices.Concat(prefix, []string{"jobs", verb}, flags))
 				for line := range strings.Lines(shown[i]) {
-					require.Regexp(t, `^(/opt|'?--|jobs|list|retry|cancel)`, line, "a value on its own could run as a command")
+					require.Regexp(t, `^(/opt|'?--|jobs (list|retry|cancel))`, line, "a value on its own could run as a command")
 				}
 			}
 			h.press("esc")
@@ -102,6 +102,85 @@ func TestShownCommandsRunAsTheyAre(t *testing.T) {
 	}
 	require.Greater(t, len(commands), 100)
 	requireArgs(t, args, commands)
+}
+
+// runs of rows in the popup that aren't its own words, so any that a shell could run
+func commandRows(screen string) []string {
+	var found []string
+	ours := true
+	body := strings.Split(screen, "─\n")[1]
+	for line := range strings.Lines(strings.TrimPrefix(body, "The same as a command")) {
+		line = strings.TrimRight(line, " \n")
+		switch {
+		case line == "" || line == "…" || strings.HasPrefix(line, "─") || commandHeading.MatchString(line) || notACommand.MatchString(line):
+			ours = true
+		case ours:
+			found, ours = append(found, line+"\n"), false
+		default:
+			found[len(found)-1] += line + "\n"
+		}
+	}
+	return found
+}
+
+var notACommand = regexp.MustCompile(`^(Too (wide|tall) to show .*|.*press \d to copy it\.|window, or press \d to|copy it\.|Retry and cancel only act with --yes\.)$`)
+
+func TestCommandsAreDrawnWholeOrNotAtAll(t *testing.T) {
+	prefix := []string{"/opt/some-dir/bin-v2/acme-jobs", "--config=/srv/my deploys/prod.json", "river"}
+	filter := ops.Filter{States: ops.FailedStates(), Kinds: []string{"send-mail", "a b"}, Queues: []string{"bulk-mail"}, Error: `it's a \  b`}
+	flags := []string{"--failed", "--kind", "send-mail,a b", "--queue", "bulk-mail", "--error", filter.Error}
+	var commands []string
+	var args [][]string
+	tall := 0
+	for _, width := range []int{minWidth, 47, 62, 90, 130} {
+		whole := map[string]bool{}
+		for height := minHeight; height <= 36; height++ {
+			m := newModel(t.Context(), &fakeSource{}, Options{Filter: filter, Command: prefix})
+			h := open(t, m, width, height)
+			h.press("e")
+			p := m.popup.(*commandPopup)
+			reached := map[string]bool{}
+			look := func() {
+				for _, rows := range commandRows(h.screen()) {
+					if !whole[rows] {
+						require.Less(t, len(whole), 3, "part of a command at %dx%d\n%s", width, height, rows)
+						verb := []string{"list", "retry", "cancel"}[len(whole)]
+						whole[rows] = true
+						commands = append(commands, rows)
+						args = append(args, slices.Concat(prefix, []string{"jobs", verb}, flags))
+					}
+					reached[rows] = true
+				}
+			}
+			look()
+			for before := -1; before != p.offset; {
+				before = p.offset
+				h.press("down")
+				look()
+			}
+			for p.offset > 0 {
+				h.press("pgup")
+				look()
+			}
+			rows := len(shellLines(p.commands[0].parts, width))
+			if rows > height-5 {
+				tall++
+				require.Empty(t, reached)
+				require.Contains(t, h.screen(), "Too tall to show whole.")
+				continue
+			}
+			require.Len(t, reached, 3, "%dx%d", width, height)
+		}
+		require.Len(t, whole, 3)
+	}
+	require.Positive(t, tall)
+	requireArgs(t, args, commands)
+}
+
+func TestOtherPopupsShowPartOfAParagraph(t *testing.T) {
+	h := open(t, newModel(t.Context(), &fakeSource{}, Options{}), minWidth, minHeight)
+	h.m.popup = &textPopup{title: "Long", lines: []string{strings.Repeat("word ", 100)}}
+	require.Equal(t, minHeight-5, strings.Count(h.screen(), "word word"+strings.Repeat(" word", 5)))
 }
 
 func TestCommandThatDoesntFitIsntShown(t *testing.T) {

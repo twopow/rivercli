@@ -20,7 +20,8 @@ type popupView struct {
 	// the key that goes ahead, offered once every line has been on screen
 	answer string
 	footer string
-	// whole rows without sides, so that selecting one with the mouse takes only its text
+	// whole rows without sides, so that selecting one with the mouse takes only its text;
+	// an entry in lines that doesn't fit is left out, since part of a command is another one
 	bare bool
 	// keep the focus line in sight instead of scrolling freely
 	follow bool
@@ -123,7 +124,7 @@ func (c shownCommand) String() string { return strings.Join(c.parts, " ") }
 func newCommandPopup(m *model) *commandPopup {
 	p := &commandPopup{}
 	add := func(name string, flags ...string) {
-		p.commands = append(p.commands, shownCommand{name, slices.Concat(m.command, strings.Fields(name), flags)})
+		p.commands = append(p.commands, shownCommand{name, slices.Concat(m.command, []string{name}, flags)})
 	}
 	switch {
 	case m.detail != nil:
@@ -173,20 +174,28 @@ func (p *commandPopup) view(m *model, _ int) popupView {
 		}
 		view.lines = append(view.lines, t.key.Render(number(i+1))+" "+command.name)
 		lines := shellLines(command.parts, m.width)
+		shown, orCopy := strings.Join(lines, "\n"), ", or press "+number(i+1)+" to copy it."
 		if lines == nil {
-			lines = []string{t.warn.Render("Too wide to show in one piece. Widen the window, or press " + number(i+1) + " to copy it.")}
+			shown = t.warn.Render("Too wide to show in one piece. Widen the window" + orCopy)
+		} else if len(lines) > popupRoom(m) {
+			shown = t.warn.Render("Too tall to show whole. Enlarge the window" + orCopy)
 		}
-		view.lines = append(view.lines, lines...)
+		view.lines = append(view.lines, shown)
 	}
 	if len(p.commands) > 1 {
-		view.lines = append(view.lines, "", "Retry and cancel only change jobs with --yes.")
+		view.lines = append(view.lines, "", "Retry and cancel only act with --yes.")
 	}
 	return view
 }
 
+func popupRoom(m *model) int {
+	const edges = 5
+	return max(m.height-edges, 1)
+}
+
 func drawPopup(m *model, p popup) string {
-	t, width, height := m.theme, m.width, m.height
-	const sides, edges = 4, 5
+	t, width := m.theme, m.width
+	const sides = 4
 	inner := min(width-sides, 76)
 	view := p.view(m, inner)
 	if view.bare {
@@ -194,20 +203,31 @@ func drawPopup(m *model, p popup) string {
 	}
 
 	var lines []string
+	var entries []int
 	focus := 0
 	for i, line := range view.lines {
 		if i == view.focus {
 			focus = len(lines)
 		}
-		lines = append(lines, strings.Split(ansi.Wrap(line, inner, " "), "\n")...)
+		for row := range strings.SplitSeq(ansi.Wrap(line, inner, " "), "\n") {
+			lines, entries = append(lines, row), append(entries, i)
+		}
 	}
-	s, room := p.scrolled(), max(height-edges, 1)
+	s, room := p.scrolled(), popupRoom(m)
 	s.room = room
 	if view.follow {
 		s.offset = min(max(s.offset, focus-room+1), focus)
 	}
 	s.offset = max(min(s.offset, len(lines)-room), 0)
-	shown := lines[s.offset:min(s.offset+room, len(lines))]
+	end := min(s.offset+room, len(lines))
+	shown := lines[s.offset:end]
+	if view.bare {
+		for i, entry := range entries[s.offset:end] {
+			if s.offset > 0 && entry == entries[s.offset-1] || end < len(lines) && entry == entries[end] {
+				shown[i] = t.dim.Render("…")
+			}
+		}
+	}
 	if s.width != inner {
 		s.seen, s.width = 0, inner
 	}

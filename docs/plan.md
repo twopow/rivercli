@@ -290,8 +290,9 @@ program's name, without its folder, cut short when there's no room.
 
 **A mouse can copy those commands whole**, since tmux ignores the clipboard keys by default.
 They only break between arguments, with a `\` at the end of the line, and nothing else shares
-their rows. If an argument is wider than the window, the command isn't shown at all, because
-part of one could run as something else.
+their rows. A command is drawn whole or not at all, because part of one could run as
+something else: with an argument wider than the window or more lines than fit, a message
+takes its place, and one that scrolling cuts through stays hidden until all of it fits.
 
 **Confirming in the UI** takes `y` and nothing else, and only once all of the breakdown has
 been on screen, which takes scrolling in a very small window. Paging moves by what fits, and
