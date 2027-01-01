@@ -36,7 +36,7 @@ type model struct {
 	ctx     context.Context
 	src     source
 	name    string
-	command string
+	command []string
 	now     func() time.Time
 	after   func(time.Duration, tea.Msg) tea.Cmd
 
@@ -104,7 +104,7 @@ func newModel(ctx context.Context, src source, options Options) *model {
 		ctx:     ctx,
 		src:     src,
 		name:    clean(filepath.Base(options.Command[0])),
-		command: shellCommand(options.Command),
+		command: shellQuoted(options.Command),
 		now:     time.Now,
 		after: func(d time.Duration, msg tea.Msg) tea.Cmd {
 			return tea.Tick(d, func(time.Time) tea.Msg { return msg })

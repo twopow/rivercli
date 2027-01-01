@@ -15,17 +15,18 @@ import (
 )
 
 func TestFilterFlags(t *testing.T) {
-	require.Empty(t, filterFlags(ops.Filter{}))
-	require.Equal(t, ` --failed --error '401 Unauthorized'`,
-		filterFlags(ops.Filter{States: ops.FailedStates(), Error: "401 Unauthorized"}))
-	require.Equal(t, ` --state available,running --kind 'a\,b,c' --queue=-q --error 'it'\''s'`,
-		filterFlags(ops.Filter{States: []rivertype.JobState{inProgress, available}, Kinds: []string{"a,b", "c"}, Queues: []string{"-q"}, Error: "it's"}))
+	joined := func(f ops.Filter) string { return strings.Join(filterFlags(f), " ") }
+	require.Empty(t, joined(ops.Filter{}))
+	require.Equal(t, `--failed --error '401 Unauthorized'`,
+		joined(ops.Filter{States: ops.FailedStates(), Error: "401 Unauthorized"}))
+	require.Equal(t, `--state available,running --kind 'a\,b,c' --queue=-q --error 'it'\''s'`,
+		joined(ops.Filter{States: []rivertype.JobState{inProgress, available}, Kinds: []string{"a,b", "c"}, Queues: []string{"-q"}, Error: "it's"}))
 }
 
 func TestShownCommandStartsLikeTheHosts(t *testing.T) {
 	for want, command := range map[string][]string{
-		"1 rivercli jobs list --failed":                     nil,
-		"1 acme '--config=my file.json' jobs list --failed": {"acme", "--config=my file.json"},
+		"\nrivercli jobs list --failed\n":                     nil,
+		"\nacme '--config=my file.json' jobs list --failed\n": {"acme", "--config=my file.json"},
 	} {
 		m := newModel(t.Context(), &fakeSource{}, Options{Filter: ops.Filter{States: ops.FailedStates()}, Command: command})
 		h := open(t, m, 100, 24)
@@ -55,7 +56,7 @@ func TestLongCommandLeavesRoomInTheTitle(t *testing.T) {
 		h := open(t, m, test.width, 24)
 		h.press("A")
 		require.Regexp(t, test.want, h.screen())
-		require.Equal(t, strings.Join(test.command, " ")+" jobs list --failed", newCommandPopup(m).commands[0])
+		require.Equal(t, strings.Join(test.command, " ")+" jobs list --failed", newCommandPopup(m).commands[0].String())
 	}
 }
 

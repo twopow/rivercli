@@ -288,6 +288,11 @@ host's own commands and arguments are repeated, but never its flags: one could b
 string. It sets `UI.Command` when a flag matters. The title only shows the
 program's name, without its folder, cut short when there's no room.
 
+**A mouse can copy those commands whole**, since tmux ignores the clipboard keys by default.
+They only break between arguments, with a `\` at the end of the line, and nothing else shares
+their rows. If an argument is wider than the window, the command isn't shown at all, because
+part of one could run as something else.
+
 **Confirming in the UI** takes `y` and nothing else, and only once all of the breakdown has
 been on screen, which takes scrolling in a very small window. Paging moves by what fits, and
 lines that were jumped over don't count as seen. Jobs it says will be left

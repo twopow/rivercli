@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/twopow/rivercli/internal/text"
@@ -60,18 +61,19 @@ func joinStates(states []rivertype.JobState, separator string) string {
 	return strings.Join(names, separator)
 }
 
-func filterFlags(f ops.Filter) string {
-	var b strings.Builder
+// a flag and its value stay together, so that a shell can't take a value for a command
+func filterFlags(f ops.Filter) []string {
+	var flags []string
 	add := func(name, value string) {
 		separator := " "
 		if strings.HasPrefix(value, "-") {
 			separator = "="
 		}
-		b.WriteString(" --" + name + separator + shellQuote(value))
+		flags = append(flags, "--"+name+separator+shellQuote(value))
 	}
 	switch {
 	case isFailed(f.States):
-		b.WriteString(" --failed")
+		flags = append(flags, "--failed")
 	case len(f.States) > 0:
 		add("state", joinStates(f.States, ","))
 	}
@@ -84,17 +86,39 @@ func filterFlags(f ops.Filter) string {
 	if f.Error != "" {
 		add("error", f.Error)
 	}
-	return b.String()
+	return flags
 }
 
 const shellSafe = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./:,@%+="
 
-func shellCommand(args []string) string {
+func shellQuoted(args []string) []string {
 	quoted := make([]string, len(args))
 	for i, arg := range args {
 		quoted[i] = shellQuote(arg)
 	}
-	return strings.Join(quoted, " ")
+	return quoted
+}
+
+const continued = ` \`
+
+// none if a part is too wide, since a shell reads anything less than all of it as something else
+func shellLines(parts []string, width int) []string {
+	var lines []string
+	for _, part := range parts {
+		if ansi.StringWidth(part+continued) > width {
+			return nil
+		}
+		last := len(lines) - 1
+		if last >= 0 && ansi.StringWidth(lines[last]+" "+part+continued) <= width {
+			lines[last] += " " + part
+			continue
+		}
+		if last >= 0 {
+			lines[last] += continued
+		}
+		lines = append(lines, part)
+	}
+	return lines
 }
 
 // lip gloss doesn't draw a mark that follows an ascii character

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -19,6 +20,8 @@ type popupView struct {
 	// the key that goes ahead, offered once every line has been on screen
 	answer string
 	footer string
+	// whole rows without sides, so that selecting one with the mouse takes only its text
+	bare bool
 	// keep the focus line in sight instead of scrolling freely
 	follow bool
 	focus  int
@@ -106,21 +109,34 @@ func helpLines(t theme) []string {
 
 type commandPopup struct {
 	scroller
-	commands []string
+	commands []shownCommand
 }
 
+type shownCommand struct {
+	name string
+	// quoted for a shell, which can take a line break between any two
+	parts []string
+}
+
+func (c shownCommand) String() string { return strings.Join(c.parts, " ") }
+
 func newCommandPopup(m *model) *commandPopup {
-	name := m.command
-	if m.detail != nil {
-		return &commandPopup{commands: []string{name + " jobs show " + number64(m.detail.id)}}
+	p := &commandPopup{}
+	add := func(name string, flags ...string) {
+		p.commands = append(p.commands, shownCommand{name, slices.Concat(m.command, strings.Fields(name), flags)})
 	}
-	if m.home {
-		return &commandPopup{commands: []string{name + " counts"}}
-	}
-	flags := filterFlags(m.filter)
-	p := &commandPopup{commands: []string{name + " jobs list" + flags}}
-	if flags != "" {
-		p.commands = append(p.commands, name+" jobs retry"+flags, name+" jobs cancel"+flags)
+	switch {
+	case m.detail != nil:
+		add("jobs show", number64(m.detail.id))
+	case m.home:
+		add("counts")
+	default:
+		flags := filterFlags(m.filter)
+		add("jobs list", flags...)
+		if len(flags) > 0 {
+			add("jobs retry", flags...)
+			add("jobs cancel", flags...)
+		}
 	}
 	return p
 }
@@ -133,7 +149,7 @@ func (p *commandPopup) press(m *model, msg tea.KeyPressMsg) tea.Cmd {
 		if i := int(key[0] - '1'); i < len(p.commands) {
 			m.popup = nil
 			m.say(toneInfo, "Sent to the clipboard, if this terminal allows it.")
-			return tea.SetClipboard(p.commands[i])
+			return tea.SetClipboard(p.commands[i].String())
 		}
 	default:
 		p.scroll(key)
@@ -145,6 +161,7 @@ func (p *commandPopup) view(m *model, _ int) popupView {
 	t := m.theme
 	view := popupView{
 		title:  "The same as a command",
+		bare:   true,
 		footer: t.key.Render("1") + " to " + t.key.Render(number(len(p.commands))) + " copy   " + t.key.Render("esc") + " close",
 	}
 	if len(p.commands) == 1 {
@@ -154,7 +171,12 @@ func (p *commandPopup) view(m *model, _ int) popupView {
 		if i > 0 {
 			view.lines = append(view.lines, "")
 		}
-		view.lines = append(view.lines, t.key.Render(number(i+1))+" "+command)
+		view.lines = append(view.lines, t.key.Render(number(i+1))+" "+command.name)
+		lines := shellLines(command.parts, m.width)
+		if lines == nil {
+			lines = []string{t.warn.Render("Too wide to show in one piece. Widen the window, or press " + number(i+1) + " to copy it.")}
+		}
+		view.lines = append(view.lines, lines...)
 	}
 	if len(p.commands) > 1 {
 		view.lines = append(view.lines, "", "Retry and cancel only change jobs with --yes.")
@@ -167,6 +189,9 @@ func drawPopup(m *model, p popup) string {
 	const sides, edges = 4, 5
 	inner := min(width-sides, 76)
 	view := p.view(m, inner)
+	if view.bare {
+		inner = width
+	}
 
 	var lines []string
 	focus := 0
@@ -203,6 +228,13 @@ func drawPopup(m *model, p popup) string {
 	for i, line := range content {
 		content[i] = ansi.Truncate(line, inner, "…")
 		box = max(box, ansi.StringWidth(content[i]))
+	}
+	if view.bare {
+		for i, line := range content {
+			content[i] = pad(line, width)
+		}
+		rule := t.border.Render(strings.Repeat("─", width))
+		return rule + "\n" + strings.Join(slices.Insert(content, len(content)-1, rule), "\n") + "\n" + rule
 	}
 	var b strings.Builder
 	side := t.border.Render("│")
