@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -72,6 +73,8 @@ func TestShownCommandsRunAsTheyAre(t *testing.T) {
 		}
 		for _, width := range []int{60, 80, 97, 200} {
 			m := newModel(t.Context(), source, Options{Filter: filter, Command: prefix})
+			opened := time.Now()
+			m.now = func() time.Time { return opened }
 			h := open(t, m, width, 90)
 			before := h.screen()
 			require.Contains(t, before, "sync")
