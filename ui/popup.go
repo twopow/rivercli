@@ -25,8 +25,10 @@ type popupView struct {
 }
 
 type scroller struct {
-	offset int
-	// the last line has been on screen
+	offset, room int
+	// lines from the top that have all been on screen, at this width
+	seen, width int
+	// every line has been
 	ended bool
 }
 
@@ -39,9 +41,9 @@ func (s *scroller) scroll(key string) {
 	case "down", "j":
 		s.offset++
 	case "pgup":
-		s.offset -= 10
+		s.offset -= s.room
 	case "pgdown", "space":
-		s.offset += 10
+		s.offset += s.room
 	case "home", "g":
 		s.offset = 0
 	}
@@ -108,7 +110,7 @@ type commandPopup struct {
 }
 
 func newCommandPopup(m *model) *commandPopup {
-	name := clean(m.command)
+	name := m.command
 	if m.detail != nil {
 		return &commandPopup{commands: []string{name + " jobs show " + number64(m.detail.id)}}
 	}
@@ -175,12 +177,19 @@ func drawPopup(m *model, p popup) string {
 		lines = append(lines, strings.Split(ansi.Wrap(line, inner, " "), "\n")...)
 	}
 	s, room := p.scrolled(), max(height-edges, 1)
+	s.room = room
 	if view.follow {
 		s.offset = min(max(s.offset, focus-room+1), focus)
 	}
 	s.offset = max(min(s.offset, len(lines)-room), 0)
 	shown := lines[s.offset:min(s.offset+room, len(lines))]
-	s.ended = s.ended || s.offset+room >= len(lines)
+	if s.width != inner {
+		s.seen, s.width = 0, inner
+	}
+	if s.offset <= s.seen {
+		s.seen = max(s.seen, s.offset+room)
+	}
+	s.ended = s.ended || s.seen >= len(lines)
 	footer := view.footer
 	if view.answer != "" && s.ended {
 		footer = view.answer + "   " + footer

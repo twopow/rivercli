@@ -506,6 +506,16 @@ func TestCompletedJobsCanStillBeRerun(t *testing.T) {
 	h.tick()
 	h.press("enter", "r", "y")
 	require.Equal(t, ops.JobRef{ID: 5, State: completed}, src.changed[6])
+
+	for i, keys := range [][]string{{"space"}, {"a"}} {
+		src.jobs[4].State = completed
+		h.press("esc", "home")
+		h.tick()
+		h.press("u")
+		h.press(keys...)
+		h.press("r", "y")
+		require.Contains(t, src.changed[7+i:], ops.JobRef{ID: 5, State: completed}, keys)
+	}
 }
 
 func TestJobNotSeenYetIsLeftAloneIfDone(t *testing.T) {
@@ -551,6 +561,55 @@ func TestConfirmingTakesTheWholeBreakdown(t *testing.T) {
 	require.Contains(t, h.screen(), "y requeue")
 	h.press("up", "y")
 	require.Len(t, src.changed, 6)
+}
+
+func breakdownOfTwelveLines(t *testing.T) (*fakeSource, *harness) {
+	src := &fakeSource{}
+	for _, state := range rivertype.JobStates() {
+		src.add(2, state, "x")
+	}
+	src.add(2, discarded, "x")
+	h := start(t, src, 40, 9, ops.Filter{})
+	h.press("A")
+	src.find(17).State, src.find(18).State = cancelled, completed
+	h.press("r")
+	return src, h
+}
+
+func TestPagingShowsEveryLineOfTheBreakdown(t *testing.T) {
+	for _, key := range []string{"pgdown", "space", "down"} {
+		src, h := breakdownOfTwelveLines(t)
+		seen := h.screen()
+		for presses := 0; !strings.Contains(h.screen(), "y requeue"); presses++ {
+			require.Less(t, presses, 12, key)
+			h.press("y")
+			require.Empty(t, src.changed)
+			h.press(key)
+			seen += h.screen()
+		}
+		for _, state := range rivertype.JobStates() {
+			require.Regexp(t, string(state)+" +2 ", seen, key)
+		}
+		require.Regexp(t, "cancelled +1 +since selected", seen, key)
+		require.Regexp(t, "completed +1 +since selected", seen, key)
+		h.press("y")
+		require.Len(t, src.changed, 12)
+	}
+}
+
+func TestLinesOfTheBreakdownThatWereSkippedArentSeen(t *testing.T) {
+	src, h := breakdownOfTwelveLines(t)
+	h.m.popup.scrolled().offset = 8
+	h.send(tea.WindowSizeMsg{Width: 40, Height: 9})
+	require.Contains(t, h.screen(), "since selected")
+	require.NotContains(t, h.screen(), "y requeue")
+	h.press("y")
+	require.Empty(t, src.changed)
+	h.send(tea.WindowSizeMsg{Width: 60, Height: 24})
+	require.Contains(t, h.screen(), "y requeue")
+	h.send(tea.WindowSizeMsg{Width: 40, Height: 9})
+	h.press("y")
+	require.Len(t, src.changed, 12, "all of it was on screen before the window shrank")
 }
 
 func TestPartialResults(t *testing.T) {

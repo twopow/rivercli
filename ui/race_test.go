@@ -105,6 +105,10 @@ func TestSwitchingAQueueNeedsTheWholePopupSeen(t *testing.T) {
 	h.press("y")
 	require.NotNil(t, h.m.popup)
 	require.Empty(t, src.switched)
+	h.press("pgdown", "pgdown")
+	h.send(tea.WindowSizeMsg{Width: 80, Height: 10})
+	require.NotContains(t, h.screen(), "y pause", "wider lines hold more than was seen")
+	h.press("home")
 	for range 100 {
 		h.press("pgdown")
 	}
