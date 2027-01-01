@@ -12,8 +12,7 @@ terminal UI in a binary of your own. It works with River v0.42.0 and later on
 Postgres, and building it needs Go 1.25.
 
 > No release is tagged yet, so `@latest` is the newest commit on `main`, and the Go API
-> may still change. [docs/plan.md](docs/plan.md) has the decisions behind it and what's
-> left.
+> may still change.
 
 ## Install
 
