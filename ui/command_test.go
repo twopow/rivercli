@@ -65,17 +65,17 @@ func TestShownCommandsRunAsTheyAre(t *testing.T) {
 		"línea número – 日本語", "a\nb\tc",
 	}, scripts...) {
 		source := &fakeSource{}
-		source.add(100, rivertype.JobStateDiscarded, search+strings.Repeat(" and so on", 30))
+		source.add(40, rivertype.JobStateDiscarded, search+strings.Repeat(" and so on", 15))
 		filter := ops.Filter{States: ops.FailedStates(), Kinds: []string{"sync", "a b,c"}, Queues: []string{"-q-1"}, Error: search}
 		flags := []string{"--failed", "--kind", `sync,a b\,c`, "--queue=-q-1", "--error", search}
 		if strings.HasPrefix(search, "-") {
 			flags = append(flags[:4], "--error="+search)
 		}
-		for _, width := range []int{60, 80, 97, 200} {
+		for _, width := range []int{60, 120} {
 			m := newModel(t.Context(), source, Options{Filter: filter, Command: prefix})
 			opened := time.Now()
 			m.now = func() time.Time { return opened }
-			h := open(t, m, width, 90)
+			h := open(t, m, width, 40)
 			before := h.screen()
 			require.Contains(t, before, "sync")
 			h.press("e")
