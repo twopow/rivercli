@@ -228,7 +228,9 @@ os.Exit(commands.ExitCode(err))
 
 To keep them under a command of your own, put both fields in that command's struct
 instead. The UI's `e` key shows commands with whatever leads to it, such as
-`acme river jobs list`.
+`acme river jobs list`. It leaves out your own flags, which could hold a secret, so if one
+picks the database, set `UI.Command` to what the commands should start with:
+`[]string{"acme", "--config=" + app.Config, "river"}`.
 
 rivercli's own code never reads env vars, exits, or writes anywhere but `Env` and the
 settings path you give it. So a host decides:
@@ -241,7 +243,9 @@ settings path you give it. So a host decides:
   `--json`, `--ids` and `--refresh`. It can't set what picks the jobs or queues to
   change: `--yes`, `--all` and the filters count only on the command line. Any other
   value for them is ignored, as if it weren't there, so an `APP_QUEUE` or a `queue` block
-  of your own is safe, and `jobs retry --yes` without a filter stays a usage error.
+  of your own is safe, and `jobs retry --yes` without a filter stays a usage error. If you
+  take kong's steps yourself instead of calling its `Parse`, such a value is a usage error
+  too, from `commands.Run`.
 - **Color.** Set `Env.NoColor` yourself if you want to honor `NO_COLOR`.
 - **Signals.** Nothing here handles them, the UI included. Pass a context that ends on
   the ones your binary gets, as above, and the UI closes and restores the terminal.
@@ -268,7 +272,9 @@ To start the UI without kong, call `ui.Run`.
 client is enough. The schema comes from the client's `Schema`; if that's empty, unqualified
 names follow the pool's `search_path`. Give it the same `Schema` as your workers' clients,
 empty if theirs is, or running workers won't hear about a cancel or a pause. If some name
-it and some don't, `AlsoNotify` takes a second client for the others.
+it and some don't, `AlsoNotify` takes a second client for the others. That one has to reach
+the same tables. When its `Schema` leads to another River's, every change is refused with an
+error, since repeating it there would change that River too.
 
 ```go
 o := ops.New(pool, client)

@@ -174,8 +174,11 @@ requiring a final newline would catch it, but break `printf 5 | rivercli jobs re
 everywhere. Kong can fill flags from a host's env vars or config files, and an `APP_QUEUE`
 or a `queue` block meant for something else would otherwise pick jobs nobody named. The
 flag structs take these flags out of kong's reach in a `BeforeReset` hook, before it reads
-either source, so every host is covered and a value that wouldn't even parse is ignored
-too. The host's value is dropped without a word, since most often it was never meant for
+either source, so a value that wouldn't even parse is ignored too. A host that calls
+`kong.Trace` and the steps after it skips that hook, so `commands.Run` checks again and
+refuses a value that isn't from the command line. Help asked for before the command's name,
+as in `acme --help jobs retry`, still lists the env vars, since kong prints it before the hook
+runs. The host's value is dropped without a word, since most often it was never meant for
 rivercli; a change left without a target is a usage error that says "on the command line".
 Flags that only shape the output, and `--refresh`, still take a host's values.
 
@@ -206,6 +209,13 @@ client given to `Ops.AlsoNotify`: every schema before it has no `river_job` tabl
 extra signal can't belong to a River there. For a schema given by name it signals that name
 only, since the path's first schema could then hold another River with a queue of the same
 name. Hosts pass the client their workers use, and `ops` doesn't guess for them.
+
+River has no call that only signals, so `AlsoNotify` repeats the change itself, which
+does nothing the second time. If the second client's names led to other tables it would
+change those too, so each transaction first checks that both clients reach the same
+`river_job` and `river_queue`, and refuses the change if not. That covers retries as well,
+to bring a mix-up out at the first change of any kind. With a second client, a pause is one
+transaction, so it can't be done under one name only.
 
 **Failed** means `retryable` and `discarded`.
 
@@ -270,8 +280,14 @@ which do run again. A job that isn't loaded yet has no state to compare, so if i
 completed it's left out. Other moves, such as `retryable` to `discarded`, don't matter
 here: the job still needs what was asked.
 
+**The commands `e` shows start the way this one did**, since they act on whatever that leads
+to. The standalone command repeats `--schema`, though not `RIVER_SCHEMA`, which the shell
+has too. A host's own commands and arguments are repeated, but never its flags: one could be
+a connection string. It sets `UI.Command` when a flag matters.
+
 **Confirming in the UI** takes `y` and nothing else, and only once all of the breakdown has
-been on screen, which takes scrolling in a very small window. Jobs it says will be left
+been on screen, which takes scrolling in a very small window. Paging moves by what fits, and
+lines that were jumped over don't count as seen. Jobs it says will be left
 alone aren't sent, and are unselected. Pressing `r` or `c` while everything that matches is
 still being selected waits for that, then asks. A job is unselected once it's handled, so
 ones that failed or weren't reached stay selected for another try, unless the user has
@@ -294,7 +310,8 @@ most ten of them and they're what an operator is looking for. State columns that
 fit are summed as `other`, or left out when not even one fits; the total always shows.
 
 **A slow query slows its own refresh.** Every screen waits four times as long as its last
-load took, if that's longer than the refresh rate. An error search without a state reads
+load took, if that's longer than the refresh rate. After an error it's a minute at most, since
+a database that can't be reached looks the same as a slow one and could be back any moment. An error search without a state reads
 the whole jobs table just as counting does.
 
 **The dashboard is counted every 10 seconds at most**, however fast the list refreshes, since
