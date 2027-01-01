@@ -65,16 +65,12 @@ func resolveSchema(ctx context.Context, pool *pgxpool.Pool, parsed *kong.Context
 }
 
 func schemaSource(parsed *kong.Context) string {
-	if schemaOnCommandLine(parsed) {
+	if slices.ContainsFunc(parsed.Path, func(path *kong.Path) bool {
+		return path.Flag != nil && path.Flag.Name == "schema" && !path.Resolved
+	}) {
 		return "--schema"
 	}
 	return "RIVER_SCHEMA"
-}
-
-func schemaOnCommandLine(parsed *kong.Context) bool {
-	return slices.ContainsFunc(parsed.Path, func(path *kong.Path) bool {
-		return path.Flag != nil && path.Flag.Name == "schema" && !path.Resolved
-	})
 }
 
 func searchPathSource(source string) string {

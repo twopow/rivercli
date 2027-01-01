@@ -81,7 +81,7 @@ func execute(ctx context.Context, args []string, stdin io.Reader, stdout, stderr
 	if err != nil {
 		return err
 	}
-	env := app.prepare(parsed, o)
+	env := app.prepare(o)
 	env.Stdin, env.Stdout, env.Stderr = stdin, stdout, stderr
 	return commands.Run(ctx, parsed, env)
 }
@@ -117,12 +117,12 @@ func newOps(pool *pgxpool.Pool, schema schemaChoice, config river.Config) (*ops.
 	return o, nil
 }
 
-func (app *cli) prepare(parsed *kong.Context, o *ops.Ops) *commands.Env {
+func (app *cli) prepare(o *ops.Ops) *commands.Env {
 	// without a home directory, settings last until the UI closes
 	if dir, err := os.UserConfigDir(); err == nil {
 		app.UI.Settings = ui.FileSettings(filepath.Join(dir, "rivercli", "settings.json"))
 	}
-	if schemaOnCommandLine(parsed) {
+	if app.Schema != "" {
 		app.UI.Command = []string{"rivercli", "--schema=" + app.Schema}
 	}
 	return &commands.Env{

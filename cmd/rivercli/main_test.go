@@ -190,8 +190,8 @@ func TestSettingsAreKeptInTheUsersConfigFolder(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", home)
 	dir, err := os.UserConfigDir()
 	require.NoError(t, err)
-	app, parsed := parseArgs(t, "ui")
-	app.prepare(parsed, nil)
+	app, _ := parseArgs(t, "ui")
+	app.prepare(nil)
 	require.NoError(t, app.UI.Settings.Save(t.Context(), ui.Settings{Theme: "dark"}))
 	saved, err := ui.FileSettings(filepath.Join(dir, "rivercli", "settings.json")).Load(t.Context())
 	require.NoError(t, err)
@@ -199,8 +199,8 @@ func TestSettingsAreKeptInTheUsersConfigFolder(t *testing.T) {
 
 	t.Setenv("HOME", "")
 	t.Setenv("XDG_CONFIG_HOME", "")
-	app, parsed = parseArgs(t, "ui")
-	app.prepare(parsed, nil)
+	app, _ = parseArgs(t, "ui")
+	app.prepare(nil)
 	require.Nil(t, app.UI.Settings)
 }
 
@@ -211,8 +211,8 @@ func TestNoColor(t *testing.T) {
 	}{{"", "xterm", false}, {"1", "xterm", true}, {"", "dumb", true}, {"", "", false}} {
 		t.Setenv("NO_COLOR", test.noColor)
 		t.Setenv("TERM", test.term)
-		app, parsed := parseArgs(t, "counts")
-		env := app.prepare(parsed, nil)
+		app, _ := parseArgs(t, "counts")
+		env := app.prepare(nil)
 		require.Equal(t, test.want, env.NoColor, test)
 		require.Contains(t, env.Environ, "TERM="+test.term)
 	}
@@ -221,12 +221,19 @@ func TestNoColor(t *testing.T) {
 func TestShownCommandsKeepTheSchema(t *testing.T) {
 	t.Setenv("RIVER_SCHEMA", "")
 	for _, args := range [][]string{{"--schema", "q 2", "ui"}, {"ui", "--schema=q 2"}} {
-		app, parsed := parseArgs(t, args...)
-		app.prepare(parsed, nil)
+		app, _ := parseArgs(t, args...)
+		app.prepare(nil)
 		require.Equal(t, []string{"rivercli", "--schema=q 2"}, app.UI.Command)
 	}
+	app, _ := parseArgs(t, "ui")
+	app.prepare(nil)
+	require.Empty(t, app.UI.Command)
+
 	t.Setenv("RIVER_SCHEMA", "q2")
-	app, parsed := parseArgs(t, "ui")
-	app.prepare(parsed, nil)
-	require.Empty(t, app.UI.Command, "the shell has it too")
+	app, _ = parseArgs(t, "ui")
+	app.prepare(nil)
+	require.Equal(t, []string{"rivercli", "--schema=q2"}, app.UI.Command, "the shell may not have it")
+	app, _ = parseArgs(t, "--schema=q3", "ui")
+	app.prepare(nil)
+	require.Equal(t, []string{"rivercli", "--schema=q3"}, app.UI.Command)
 }

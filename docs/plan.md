@@ -281,9 +281,11 @@ completed it's left out. Other moves, such as `retryable` to `discarded`, don't 
 here: the job still needs what was asked.
 
 **The commands `e` shows start the way this one did**, since they act on whatever that leads
-to. The standalone command repeats `--schema`, though not `RIVER_SCHEMA`, which the shell
-has too. A host's own commands and arguments are repeated, but never its flags: one could be
-a connection string. It sets `UI.Command` when a flag matters.
+to. The standalone command gives its schema as `--schema`, even one from `RIVER_SCHEMA`, since
+the shell a command gets pasted into may not have that. It can't do the same for
+`DATABASE_URL`, which may hold a password, so the shell has to lead to the same database. A
+host's own commands and arguments are repeated, but never its flags: one could be a connection
+string. It sets `UI.Command` when a flag matters. The title only shows the first part.
 
 **Confirming in the UI** takes `y` and nothing else, and only once all of the breakdown has
 been on screen, which takes scrolling in a very small window. Paging moves by what fits, and
