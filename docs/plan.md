@@ -113,7 +113,7 @@ back to them with a visible message, and the session goes on.
 - Embedding in a real host application. It will be a nested module under the host's
   `cmd/`, so UI dependencies stay out of the host's own `go.mod`, and will read the
   host's config. `examples/embed` stands in until then.
-- Publishing: remote repository, CI running `just check`, releases, Homebrew.
+- Publishing: CI running `just check`, releases, Homebrew.
 
 ## Decisions
 

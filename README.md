@@ -11,24 +11,22 @@ Use it as a command, or import it as a Go library and get the same commands and
 terminal UI in a binary of your own. It works with River v0.42.0 and later on
 Postgres, and building it needs Go 1.25.
 
-> Not published yet, so `go install` and `go get` can't fetch it. Until then, build
-> it from a checkout. [docs/plan.md](docs/plan.md) has the decisions behind it and
-> what's left.
+> No release is tagged yet, so `@latest` is the newest commit on `main`, and the Go API
+> may still change. [docs/plan.md](docs/plan.md) has the decisions behind it and what's
+> left.
 
 ## Install
-
-From a checkout, with Go alone:
-
-```bash
-GOWORK=off go build -o ./bin/rivercli ./cmd/rivercli
-```
-
-Once it's published:
 
 ```bash
 go install github.com/twopow/rivercli/cmd/rivercli@latest
 # or pinned in a project's go.mod, then run with `go tool rivercli`
 go get -tool github.com/twopow/rivercli/cmd/rivercli@latest
+```
+
+Or from a checkout:
+
+```bash
+GOWORK=off go build -o ./bin/rivercli ./cmd/rivercli
 ```
 
 ## Connect
