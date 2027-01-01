@@ -85,19 +85,26 @@ func TestAlsoNotifyNeverChangesAnotherRiver(t *testing.T) {
 	}
 }
 
-func TestAlsoNotifyComparesTheQueuesToo(t *testing.T) {
-	db := pgtest.New(t)
-	db.InsertQueue(t, "default")
-	other := db.Schema + "_app"
-	quoted := pgx.Identifier{other}.Sanitize()
-	_, err := db.Pool.Exec(t.Context(), "create schema "+quoted+" create table river_queue (like "+db.Table("river_queue")+")")
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		_, err := db.Pool.Exec(context.Background(), "drop schema "+quoted+" cascade")
-		require.NoError(t, err)
-	})
-	o := alsoNotifying(t, other+","+db.Schema, db.Schema, "")
-	require.ErrorContains(t, o.PauseQueue(t.Context(), "default"), "leads to other tables")
+func TestAlsoNotifyComparesBothTables(t *testing.T) {
+	for _, table := range []string{"river_job", "river_queue"} {
+		t.Run(table, func(t *testing.T) {
+			db := pgtest.New(t)
+			db.InsertQueue(t, "default")
+			id := db.Insert(t, pgtest.Job{State: rivertype.JobStateRunning})
+			other := db.Schema + "_app"
+			quoted := pgx.Identifier{other}.Sanitize()
+			_, err := db.Pool.Exec(t.Context(), "create schema "+quoted+" create table "+table+" (like "+db.Table(table)+")")
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				_, err := db.Pool.Exec(context.Background(), "drop schema "+quoted+" cascade")
+				require.NoError(t, err)
+			})
+			o := alsoNotifying(t, other+","+db.Schema, db.Schema, "")
+			require.ErrorContains(t, o.PauseQueue(t.Context(), "default"), "leads to other tables")
+			_, err = o.Cancel(t.Context(), []ops.JobRef{{ID: id}})
+			require.ErrorContains(t, err, "leads to other tables")
+		})
+	}
 }
 
 func TestAlsoNotifyWithTheSameTables(t *testing.T) {
