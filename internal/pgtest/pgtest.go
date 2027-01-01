@@ -137,8 +137,7 @@ func (db *DB) Insert(t *testing.T, job Job) int64 {
 	return id
 }
 
-// CompleteWhenAwaited completes a job in a transaction that commits once another waits for
-// it. The returned func says whether one did.
+// commits only once another transaction waits for the job; the func returned says whether one did
 func (db *DB) CompleteWhenAwaited(t *testing.T, id int64) func() bool {
 	t.Helper()
 	tx, err := db.Pool.Begin(t.Context())

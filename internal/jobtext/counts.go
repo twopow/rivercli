@@ -8,7 +8,7 @@ import (
 	"github.com/twopow/rivercli/ops"
 )
 
-// States has the failed ones first, since they're what an operator looks for.
+// failed ones first, as what an operator looks for
 var States = []rivertype.JobState{
 	rivertype.JobStateRetryable, rivertype.JobStateDiscarded,
 	rivertype.JobStateAvailable, rivertype.JobStateScheduled,
@@ -32,8 +32,7 @@ func (c CountColumn) Sum(counts ops.StateCounts) int64 {
 	return sum
 }
 
-// CountColumns lays out a table of names, up to widest, and their counts by state. The
-// states that don't fit in width are summed, so a row still adds up to its total.
+// states that don't fit are summed, so a row still adds up to its total
 func CountColumns(all ops.StateCounts, widest, width int, format func(int64) string) (int, []CountColumn) {
 	const gap = 2
 	column := func(name string, states ...rivertype.JobState) CountColumn {
