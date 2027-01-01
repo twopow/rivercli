@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -96,14 +97,23 @@ func shellCommand(args []string) string {
 	return strings.Join(quoted, " ")
 }
 
+// lip gloss doesn't draw a mark that follows an ascii character
+var lostMark = regexp.MustCompile(`[[:ascii:]]\pM`)
+
 func shellQuote(s string) string {
 	if s != "" && strings.Trim(s, shellSafe) == "" && s[0] != '=' {
 		return s
 	}
 	// what's drawn has to be exact, since it gets copied off the screen
-	drawable := plain(s) == s
+	if quoted := escapeAbove(unicode.MaxRune, s); plain(quoted) == quoted && !lostMark.MatchString(quoted) {
+		return quoted
+	}
+	return escapeAbove(unicode.MaxASCII, s)
+}
+
+func escapeAbove(last rune, s string) string {
 	escaped := func(r rune) bool {
-		return text.Unsafe(r) || !unicode.IsPrint(r) || !drawable && r > unicode.MaxASCII
+		return text.Unsafe(r) || !unicode.IsPrint(r) || r > last
 	}
 	if !strings.ContainsFunc(s, escaped) {
 		return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"

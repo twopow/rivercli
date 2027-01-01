@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/riverqueue/river/rivertype"
 	"github.com/stretchr/testify/require"
 
@@ -63,10 +65,13 @@ func TestSearchIsShownAsItIs(t *testing.T) {
 }
 
 func TestShellQuote(t *testing.T) {
-	for _, value := range append([]string{"", "plain", "~", "a b", "it's", `back\slash`, "$HOME `id` !x", "*", "=x", "é 한", "new\nline\x1b[2J", "é boom\r\nmore", "tab\t'q' \\", "\u202e"}, scripts...) {
+	for _, value := range append([]string{"", "plain", "~", "a b", "it's", `back\slash`, "$HOME `id` !x", "*", "=x", "é 한", "new\nline\x1b[2J", "é boom\r\nmore", "tab\t'q' \\", "\u202e", "x\u0301", "'\u0301", "\u2028\u0301"}, scripts...) {
 		bash := exec.CommandContext(t.Context(), "bash")
 		bash.Stdin = strings.NewReader("printf %s " + shellQuote(value))
 		require.Equal(t, shellQuote(value), plain(shellQuote(value)))
+		canvas := lipgloss.NewCanvas(ansi.StringWidth(shellQuote(value)), 1)
+		canvas.Compose(lipgloss.NewLayer(shellQuote(value)))
+		require.Equal(t, shellQuote(value), canvas.Render())
 		got, err := bash.Output()
 		require.NoError(t, err)
 		require.Equal(t, value, string(got))
