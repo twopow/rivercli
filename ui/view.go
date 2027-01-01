@@ -60,7 +60,7 @@ func (m *model) render() string {
 func (m *model) fit(s string) string { return ansi.Truncate(s, m.width, "…") }
 
 func (m *model) viewTitle() string {
-	left := m.theme.title.Render(clean(m.command)) + "  "
+	left := m.theme.title.Render(m.name) + "  "
 	switch {
 	case m.detail != nil:
 		left += "job " + number64(m.detail.id)

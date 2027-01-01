@@ -34,6 +34,7 @@ type source interface {
 type model struct {
 	ctx     context.Context
 	src     source
+	name    string
 	command string
 	now     func() time.Time
 	after   func(time.Duration, tea.Msg) tea.Cmd
@@ -95,10 +96,14 @@ const (
 )
 
 func newModel(ctx context.Context, src source, options Options) *model {
+	if len(options.Command) == 0 {
+		options.Command = []string{"rivercli"}
+	}
 	m := &model{
 		ctx:     ctx,
 		src:     src,
-		command: cmp.Or(shellCommand(options.Command), "rivercli"),
+		name:    clean(options.Command[0]),
+		command: shellCommand(options.Command),
 		now:     time.Now,
 		after: func(d time.Duration, msg tea.Msg) tea.Cmd {
 			return tea.Tick(d, func(time.Time) tea.Msg { return msg })

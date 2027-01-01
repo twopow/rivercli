@@ -32,6 +32,17 @@ func TestShownCommandStartsLikeTheHosts(t *testing.T) {
 	}
 }
 
+func TestLongCommandLeavesRoomInTheTitle(t *testing.T) {
+	src := &fakeSource{}
+	src.add(200, discarded, "x")
+	m := newModel(t.Context(), src, Options{
+		Filter: ops.Filter{States: ops.FailedStates()}, Command: []string{"acme", "--config=/" + strings.Repeat("long/", 20), "river"},
+	})
+	h := open(t, m, 80, 24)
+	h.press("A")
+	require.Regexp(t, `^acme  page 1, more after it  200 selected +\d\d:\d\d:\d\d\n`, h.screen())
+}
+
 func TestSearchIsShownAsItIs(t *testing.T) {
 	require.Equal(t, "error contains “ 401  Unauthorized ”", describe(ops.Filter{Error: " 401  Unauthorized "}))
 	require.Equal(t, "error contains “a··b·”", describe(ops.Filter{Error: "a\r\nb\u202e"}))
