@@ -285,7 +285,8 @@ to. The standalone command gives its schema as `--schema`, even one from `RIVER_
 the shell a command gets pasted into may not have that. It can't do the same for
 `DATABASE_URL`, which may hold a password, so the shell has to lead to the same database. A
 host's own commands and arguments are repeated, but never its flags: one could be a connection
-string. It sets `UI.Command` when a flag matters. The title only shows the first part.
+string. It sets `UI.Command` when a flag matters. The title only shows the
+program's name, without its folder, cut short when there's no room.
 
 **Confirming in the UI** takes `y` and nothing else, and only once all of the breakdown has
 been on screen, which takes scrolling in a very small window. Paging moves by what fits, and

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -102,7 +103,7 @@ func newModel(ctx context.Context, src source, options Options) *model {
 	m := &model{
 		ctx:     ctx,
 		src:     src,
-		name:    clean(options.Command[0]),
+		name:    clean(filepath.Base(options.Command[0])),
 		command: shellCommand(options.Command),
 		now:     time.Now,
 		after: func(d time.Duration, msg tea.Msg) tea.Cmd {

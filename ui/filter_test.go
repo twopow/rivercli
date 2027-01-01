@@ -33,14 +33,28 @@ func TestShownCommandStartsLikeTheHosts(t *testing.T) {
 }
 
 func TestLongCommandLeavesRoomInTheTitle(t *testing.T) {
-	src := &fakeSource{}
-	src.add(200, discarded, "x")
-	m := newModel(t.Context(), src, Options{
-		Filter: ops.Filter{States: ops.FailedStates()}, Command: []string{"acme", "--config=/" + strings.Repeat("long/", 20), "river"},
-	})
-	h := open(t, m, 80, 24)
-	h.press("A")
-	require.Regexp(t, `^acme  page 1, more after it  200 selected +\d\d:\d\d:\d\d\n`, h.screen())
+	long := strings.Repeat("long", 18)
+	path := "/srv/" + strings.Repeat("long/", 14) + "acme"
+	const page, clock = `  page 1, more after it  200 selected`, ` +\d\d:\d\d:\d\d\n`
+	for _, test := range []struct {
+		command []string
+		width   int
+		want    string
+	}{
+		{[]string{"acme", "--config=/" + long, "river"}, 80, `^acme` + page + clock},
+		{[]string{path, "--config=/" + long}, 80, `^acme` + page + clock},
+		{[]string{long}, 80, `^(long)+l?o?n?…` + page + clock},
+		{[]string{"/srv/" + long}, 80, `^(long)+l?o?n?…` + page + clock},
+		{[]string{long}, 40, `^lo…` + page + `\n`},
+	} {
+		src := &fakeSource{}
+		src.add(200, discarded, "x")
+		m := newModel(t.Context(), src, Options{Filter: ops.Filter{States: ops.FailedStates()}, Command: test.command})
+		h := open(t, m, test.width, 24)
+		h.press("A")
+		require.Regexp(t, test.want, h.screen())
+		require.Equal(t, strings.Join(test.command, " ")+" jobs list --failed", newCommandPopup(m).commands[0])
+	}
 }
 
 func TestSearchIsShownAsItIs(t *testing.T) {

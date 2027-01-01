@@ -60,7 +60,7 @@ func (m *model) render() string {
 func (m *model) fit(s string) string { return ansi.Truncate(s, m.width, "…") }
 
 func (m *model) viewTitle() string {
-	left := m.theme.title.Render(m.name) + "  "
+	left := "  "
 	switch {
 	case m.detail != nil:
 		left += "job " + number64(m.detail.id)
@@ -89,11 +89,17 @@ func (m *model) viewTitle() string {
 	if !at.IsZero() {
 		right = m.theme.dim.Render(at.Local().Format("15:04:05"))
 	}
-	gap := m.width - ansi.StringWidth(left) - ansi.StringWidth(right)
-	if gap < 2 {
+	room := m.width - ansi.StringWidth(left)
+	if fits := room - ansi.StringWidth(right) - 2; fits > 0 {
+		room = fits
+	} else {
+		right = ""
+	}
+	left = m.theme.title.Render(ansi.Truncate(m.name, max(room, 1), "…")) + left
+	if right == "" {
 		return m.fit(left)
 	}
-	return left + strings.Repeat(" ", gap) + right
+	return left + strings.Repeat(" ", m.width-ansi.StringWidth(left)-ansi.StringWidth(right)) + right
 }
 
 func (m *model) viewSubtitle() string {
